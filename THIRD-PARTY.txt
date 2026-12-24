@@ -1,0 +1,8 @@
+Third-party software and fonts bundled with this site
+
+webR 0.6.1 - https://github.com/r-wasm/webr (see the project's licence file)
+R - https://www.r-project.org (GPL-2 | GPL-3)
+Teaching datasets in data/ originate from R packages (including AER and Ecdat) and other public teaching data
+KaTeX 0.16.9 - https://katex.org (MIT)
+IBM Plex Sans Thai, IBM Plex Mono - https://github.com/IBM/plex (SIL OFL 1.1)
+Noto fonts - https://fonts.google.com/noto (SIL OFL 1.1)
