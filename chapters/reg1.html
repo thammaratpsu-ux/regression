@@ -1,0 +1,276 @@
+<h1>Regression 1: พื้นฐานการถดถอย (Basics)</h1>
+<p class="lede">การถดถอยเชิงเส้นอย่างง่ายและพหุคูณ ตาราง ANOVA การเลือกตัวแบบ พหุสัมพันธ์ร่วมเชิงเส้น และ partial residual plot</p>
+<p><button class="runall">▶ รันทุกเซลล์ในบทนี้</button></p>
+
+<div class="objectives"><b>จุดประสงค์การเรียนรู้</b>
+<ul>
+<li>ระบุตัวแบบการถดถอยเชิงเส้นและข้อสมมติทั้งสี่ได้</li>
+<li>ประมาณสัมประสิทธิ์ด้วย least squares และอ่านค่า standard error, t-value, p-value ได้</li>
+<li>สร้างและตีความตาราง ANOVA, \(R^2\), adjusted \(R^2\) และ partial F-test ได้</li>
+<li>เลือกตัวแบบด้วย AIC, BIC และ \(C_p\) ได้</li>
+<li>ตรวจ collinearity ด้วย VIF และใช้ partial residual plot ได้</li>
+</ul></div>
+
+<h2>1.1 บทนำ</h2>
+<p>ให้ \(Y\) เป็น response variable และ \(X_1,\dots,X_p\) เป็น predictor variables ซึ่งวัดบนหน่วยสังเกต \(n\) หน่วย การถดถอยมีเป้าหมายสามข้อที่เกี่ยวข้องกัน คือ ศึกษาความสัมพันธ์ของ \(Y\) กับตัวแปรทำนาย ประมาณค่าคาดหมายแบบมีเงื่อนไขของ \(Y\) และพยากรณ์ค่า \(Y\) ในอนาคต</p>
+<div class="formula">$$Y_i=\beta_0+\beta_1X_{i,1}+\cdots+\beta_pX_{i,p}+\epsilon_i,\qquad E(\epsilon_i\mid X_{i,1},\dots,X_{i,p})=0$$</div>
+<p>\(\beta_0\) คือ intercept และ \(\beta_j=\partial E(Y_i\mid \cdot)/\partial X_{i,j}\) คือการเปลี่ยนแปลงของค่าคาดหมายของ \(Y\) เมื่อ \(X_j\) เพิ่มหนึ่งหน่วยโดยตัวแปรอื่นคงที่</p>
+<div class="callout"><b>ข้อสมมติ</b>
+<ol>
+<li>Linearity: \(E(Y_i\mid X)\) เป็นฟังก์ชันเชิงเส้นของตัวแปรทำนาย</li>
+<li>Independent noise: \(\epsilon_1,\dots,\epsilon_n\) เป็นอิสระกัน</li>
+<li>Constant variance: \(\operatorname{Var}(\epsilon_i)=\sigma_\epsilon^2\) ทุก \(i\)</li>
+<li>Gaussian noise: \(\epsilon_i\) แจกแจงปกติ</li>
+</ol></div>
+
+<h2>1.2 การถดถอยเส้นตรง (Straight-line regression)</h2>
+<p>ตัวแบบคือ \(Y_i=\beta_0+\beta_1X_i+\epsilon_i\) วิธี least squares เลือกค่าที่ทำให้ \(\sum\{Y_i-(\hat\beta_0+\hat\beta_1X_i)\}^2\) ต่ำที่สุด ได้</p>
+<div class="formula">$$\hat\beta_1=\frac{\sum (Y_i-\bar Y)(X_i-\bar X)}{\sum (X_i-\bar X)^2},\quad \hat\beta_0=\bar Y-\hat\beta_1\bar X,\quad \hat Y=\bar Y+\frac{s_{XY}}{s_X^2}(X-\bar X)$$</div>
+<p>ค่า \(\hat Y_i\) เรียกว่า fitted value และ \(Y_i-\hat Y_i\) เรียกว่า residual</p>
+
+<h3>ตัวอย่าง: อัตราดอกเบี้ยรายสัปดาห์</h3>
+<p>ตัวแปรตามคือการเปลี่ยนแปลงของอัตราผลตอบแทนหุ้นกู้ AAA (<code>aaa_dif</code>) ตัวแปรทำนายคือการเปลี่ยนแปลงของอัตราพันธบัตรรัฐบาลอายุ 10 ปี (<code>cm10_dif</code>)</p>
+<div class="rcell" data-title="Example 1.1 เส้นถดถอย aaa_dif บน cm10_dif" data-h="400"><textarea>
+options(digits = 5)
+fit1 <- lm(aaa_dif ~ cm10_dif, data = rates)
+summary(fit1)
+plot(aaa_dif ~ cm10_dif, data = rates, pch = 20, cex = 0.7)
+abline(fit1, col = "red", lwd = 2)
+</textarea></div>
+<p>ผลคือ \(\hat\beta_0=-0.000109\), \(\hat\beta_1=0.616\) และ residual standard error 0.066</p>
+
+<h3>ตัวอย่าง: ผลตอบแทนส่วนเกินของอุตสาหกรรมอาหาร</h3>
+<p>Excess return คือผลตอบแทนลบด้วยอัตราปลอดความเสี่ยง ข้อมูล <code>Capm</code> มีหน่วยเป็นร้อยละ จึงหารด้วย 100 ก่อน</p>
+<div class="rcell" data-title="Example 1.2 rfood บน rmrf" data-h="380"><textarea>
+food <- data.frame(rfood = Capm$rfood/100, rmrf = Capm$rmrf/100)
+fit_food <- lm(rfood ~ rmrf, data = food)
+summary(fit_food)
+plot(rfood ~ rmrf, data = food, pch = 20, xlab = "Market excess return",
+     ylab = "Food industry excess return")
+abline(fit_food, col = "red", lwd = 2)
+</textarea></div>
+
+<h3>ความแปรปรวนของความชัน</h3>
+<div class="formula">$$\operatorname{Var}(\hat\beta_1\mid X_1,\dots,X_n)=\frac{\sigma_\epsilon^2}{\sum (X_i-\bar X)^2}=\frac{\sigma_\epsilon^2}{(n-1)s_X^2}$$</div>
+<p>ความชันประมาณได้แม่นขึ้นเมื่อ \(\sigma_\epsilon^2\) ลดลง \(n\) เพิ่มขึ้น หรือ \(X\) กระจายกว้างขึ้น ปรับค่าด้านล่างแล้วสังเกตการกระจายของ \(\hat\beta_1\) จากการจำลอง 1,000 ครั้ง</p>
+<div class="rcell" data-title="การจำลองการกระจายของ β̂1" data-h="360" data-params='[{"name":"n","label":"n","min":10,"max":200,"step":10,"value":40},{"name":"sig","label":"σ","min":0.2,"max":3,"step":0.2,"value":1},{"name":"sx","label":"sd(X)","min":0.2,"max":3,"step":0.2,"value":1}]'><textarea>
+set.seed(1)
+n <- {{n}}; sig <- {{sig}}; sx <- {{sx}}
+x <- as.vector(scale(rnorm(n))) * sx
+b1 <- replicate(1000, { y <- 1 + 2*x + rnorm(n, 0, sig); sum(y*(x - mean(x)))/sum((x - mean(x))^2) })
+hist(b1, breaks = 30, xlim = c(0, 4), main = "Sampling distribution of slope", xlab = "slope")
+abline(v = 2, col = "red", lwd = 2)
+cat("sd จากการจำลอง =", round(sd(b1), 4), "  ค่าจากสูตร =", round(sig/sqrt((n - 1)*sx^2), 4), "\n")
+</textarea></div>
+<div class="callout"><b>ความถี่ของการเก็บข้อมูล:</b> เมื่อเปลี่ยนจาก log return รายวันเป็นรายสัปดาห์ \(\sigma_\epsilon^2\) และ \(s_X^2\) เพิ่มประมาณห้าเท่าเท่ากัน แต่ \(n\) ลดลงประมาณห้าเท่า ความแปรปรวนของ \(\hat\beta_1\) จากข้อมูลรายวันจึงเล็กกว่าประมาณห้าเท่า ข้อสรุปนี้ใช้ได้กับอนุกรมนิ่งเมื่อ noise ไม่มีสหสัมพันธ์ในตัว หาก noise มีสหสัมพันธ์สูงขึ้นตามความถี่ การเพิ่มความถี่อาจไม่ช่วยเพิ่มความแม่นยำ</div>
+
+<h2>1.3 การถดถอยพหุคูณ (Multiple linear regression)</h2>
+<p>ค่าประมาณ least squares ทำให้ \(\sum\{Y_i-(\hat\beta_0+\hat\beta_1X_{i,1}+\cdots+\hat\beta_pX_{i,p})\}^2\) ต่ำที่สุด ตัวประมาณไม่เอนเอียงของความแปรปรวนของ noise คือ</p>
+<div class="formula">$$\hat\sigma_\epsilon^2=\frac{\sum\hat\epsilon_i^2}{n-1-p}$$</div>
+<div class="rcell" data-title="Example 1.4 ตัวแปรทำนายสามตัว" data-h="480"><textarea>
+pairs(rates, pch = ".")
+fit3 <- lm(aaa_dif ~ cm10_dif + cm30_dif + ff_dif, data = rates)
+summary(fit3)
+</textarea></div>
+<p>การถดถอยพหุนาม (polynomial regression) เป็นกรณีพิเศษ เช่น \(Y_i=\beta_0+\beta_1X_i+\cdots+\beta_pX_i^p+\epsilon_i\) และอาจมีพจน์ผลคูณระหว่างตัวแปร เช่น \(X_{i,1}X_{i,2}\)</p>
+
+<h3>Standard error, t-value และ p-value</h3>
+<ul>
+<li><b>Standard error (SE)</b> คือค่าประมาณส่วนเบี่ยงเบนมาตรฐานของตัวประมาณ บอกความแม่นยำ</li>
+<li><b>t-value</b> = ค่าประมาณ / SE ใช้ทดสอบว่าสัมประสิทธิ์เป็นศูนย์ เช่น <code>cm10_dif</code> ได้ \(0.355/0.0451=7.86\)</li>
+<li><b>p-value</b> ค่าน้อยเป็นหลักฐานว่าสัมประสิทธิ์ไม่เป็นศูนย์</li>
+</ul>
+<div class="callout warn">p-value บอกเฉพาะความสัมพันธ์เชิงเส้นเมื่อคุมตัวแปรอื่นแล้ว p-value น้อยไม่ได้ตัดความเป็นไปได้ของความโค้ง และ p-value มากไม่ได้แปลว่าไม่มีความสัมพันธ์ ในตัวอย่างนี้ <code>ff_dif</code> ไม่มีนัยสำคัญเมื่อมี <code>cm10_dif</code> และ <code>cm30_dif</code> แต่เมื่อใช้ตัวเดียวกลับมีนัยสำคัญสูง จึงต้องดูกราฟและ residual ประกอบ</div>
+<div class="rcell" data-title="ff_dif เมื่อใช้เป็นตัวแปรเดียว" data-h="200"><textarea>
+cor(rates$aaa_dif, rates$ff_dif)
+summary(lm(aaa_dif ~ ff_dif, data = rates))$coefficients
+</textarea></div>
+
+<h2>1.4 ANOVA, ผลบวกกำลังสอง และ \(R^2\)</h2>
+<div class="formula">$$\underbrace{\sum (Y_i-\bar Y)^2}_{\text{total SS}}=\underbrace{\sum (\hat Y_i-\bar Y)^2}_{\text{regression SS}}+\underbrace{\sum (Y_i-\hat Y_i)^2}_{\text{residual error SS}}$$</div>
+<div class="formula">$$R^2=\frac{\text{regression SS}}{\text{total SS}}=1-\frac{\text{residual error SS}}{\text{total SS}}$$</div>
+<p>เมื่อมีตัวแปรเดียว \(R^2=r_{XY}^2=r_{Y\hat Y}^2\) เมื่อมีหลายตัว \(R^2=r_{Y\hat Y}^2\)</p>
+<div class="rcell" data-title="ANOVA: ลำดับของตัวแปรมีผล" data-h="420"><textarea>
+anova(lm(aaa_dif ~ cm10_dif + cm30_dif + ff_dif, data = rates))
+anova(lm(aaa_dif ~ ff_dif + cm30_dif + cm10_dif, data = rates))
+</textarea></div>
+<p>ผลบวกกำลังสองในตารางเป็นส่วนเพิ่มตามลำดับ (sequential) จึงขึ้นกับลำดับตัวแปร ตาราง ANOVA มีประโยชน์เมื่อเรียงตัวแปรตามลำดับที่มีเหตุผล</p>
+
+<h3>Degrees of freedom และ mean square</h3>
+<p>Regression มี df \(=p\), total มี df \(=n-1\) และ residual error มี df \(=n-p-1\) Mean sum of squares คือ SS หารด้วย df โดย residual MS เท่ากับ \(\hat\sigma_\epsilon^2\)</p>
+
+<h3>การทดสอบตัวแบบย่อย (partial F-test)</h3>
+<p>ให้ตัวแบบ I เป็นตัวแบบย่อยของตัวแบบ II สมมติฐานว่างคือความชันของตัวแปรส่วนเกินเป็นศูนย์</p>
+<div class="formula">$$SS(II\mid I)=\text{RSS}_I-\text{RSS}_{II},\qquad F=\frac{SS(II\mid I)/df_{II\mid I}}{\hat\sigma^2_{\epsilon,II}}$$</div>
+<div class="rcell" data-title="Example 1.5–1.6 เปรียบเทียบตัวแบบ" data-h="420"><textarea>
+m1 <- lm(aaa_dif ~ cm10_dif, data = rates)
+m2 <- lm(aaa_dif ~ cm10_dif + cm30_dif, data = rates)
+m3 <- lm(aaa_dif ~ cm10_dif + cm30_dif + ff_dif, data = rates)
+anova(m1, m3)
+anova(m2, m3)
+c(adjR2_m1 = summary(m1)$adj.r.squared, adjR2_m3 = summary(m3)$adj.r.squared)
+</textarea></div>
+<div class="callout">การทดสอบแรกมี p-value \(2.1\times10^{-8}\) แต่ adjusted \(R^2\) เพิ่มจาก 0.746 เป็น 0.755 เท่านั้น เมื่อ \(n\) ใหญ่ ความแตกต่างเล็กน้อยก็ถูกตรวจพบได้ จึงต้องแยก statistical significance ออกจาก practical significance</div>
+
+<h3>Adjusted \(R^2\)</h3>
+<div class="formula">$$\text{adjusted }R^2=1-\frac{(n-p-1)^{-1}\,\text{residual error SS}}{(n-1)^{-1}\,\text{total SS}}$$</div>
+<p>\(R^2\) เพิ่มขึ้นทุกครั้งที่เพิ่มตัวแปร แม้ตัวแปรนั้นไม่เกี่ยวข้อง Adjusted \(R^2\) หักโทษตามจำนวนตัวแปร เซลล์ต่อไปนี้เพิ่มตัวแปรสุ่มที่ไม่เกี่ยวกับ \(Y\) จำนวน \(k\) ตัว</p>
+<div class="rcell" data-title="เพิ่มตัวแปรที่ไม่เกี่ยวข้อง k ตัว" data-h="360" data-params='[{"name":"k","label":"k","min":1,"max":25,"step":1,"value":10}]'><textarea>
+set.seed(2)
+n <- 40; x <- rnorm(n); y <- 1 + x + rnorm(n); Z <- matrix(rnorm(n*25), n)
+r <- sapply(0:{{k}}, function(j) {
+  X <- if (j == 0) cbind(x) else cbind(x, Z[, 1:j])
+  s <- summary(lm(y ~ X)); c(s$r.squared, s$adj.r.squared) })
+matplot(0:{{k}}, t(r), type = "b", pch = 20, lty = 1, col = c("black", "red"),
+        xlab = "number of irrelevant predictors", ylab = "value", ylim = c(0, 1))
+legend("topleft", c("R2", "adjusted R2"), col = c("black", "red"), lty = 1)
+</textarea></div>
+
+<h2>1.5 การเลือกตัวแบบ (Model selection)</h2>
+<p>การใช้ F-test หลายครั้งไม่เหมาะกับการเลือกตัวแบบ เพราะไม่ทราบพฤติกรรมร่วมของสถิติทั้งหมด ควรใช้เกณฑ์ต่อไปนี้</p>
+<div class="formula">$$\text{AIC}=n\log\hat\sigma^2+2(1+p),\qquad \text{BIC}=n\log\hat\sigma^2+\log(n)(1+p),\qquad C_p=\frac{SSE(p)}{\hat\sigma^2_{\epsilon,M}}-n+2(p+1)$$</div>
+<p>\(M\) คือจำนวนตัวแปรทั้งหมด AIC, BIC และ \(C_p\) ยิ่งน้อยยิ่งดี ส่วน adjusted \(R^2\) ยิ่งมากยิ่งดี</p>
+<div class="rcell" data-title="Example 1.7 ตัวแบบที่ดีที่สุดของแต่ละขนาด" data-h="340"><textarea>
+tab <- best_subsets(aaa_dif ~ cm10_dif + cm30_dif + ff_dif, rates)
+tab
+par(mfrow = c(1, 3))
+for (v in c("BIC", "Cp", "adjR2")) plot(1:3, tab[[v]], type = "b", xlab = "number of variables", ylab = v)
+</textarea></div>
+<p>ทั้งสามเกณฑ์เลือกตัวแบบสองตัวแปร คือ <code>cm10_dif</code> และ <code>cm30_dif</code></p>
+<div class="callout warn">ไม่ควรใช้เกณฑ์เลือกตัวแบบโดยไม่พิจารณาเนื้อหา ตัวแบบสุดท้ายต้องมีเหตุผลทางวิชาการ อาจเลือกตัวแบบที่ด้อยกว่าเกณฑ์เล็กน้อยแต่เรียบง่ายกว่าหรืออธิบายได้ดีกว่า</div>
+
+<h2>1.6 Collinearity และ variance inflation</h2>
+<p>เมื่อตัวแปรทำนายสัมพันธ์กันสูง จะแยกผลของแต่ละตัวได้ยาก ปัญหานี้เรียกว่า collinearity หรือ multicollinearity <code>cm10_dif</code> กับ <code>cm30_dif</code> มีสหสัมพันธ์ 0.96 สัมประสิทธิ์ของ <code>cm10_dif</code> ลดจาก 0.616 เป็นประมาณ 0.36 และ SE เพิ่มจาก 0.0121 เป็นประมาณ 0.045 (ประมาณ 3.7 เท่า) เมื่อเพิ่ม <code>cm30_dif</code></p>
+<div class="formula">$$\text{VIF}_j=\frac{1}{1-R_j^2}$$</div>
+<p>\(R_j^2\) ได้จากการถดถอย \(X_j\) บนตัวแปรทำนายอื่น VIF = 4 หมายความว่าความแปรปรวนของ \(\hat\beta_j\) เป็นสี่เท่าของกรณีไม่มีสหสัมพันธ์ และ SE เป็นสองเท่า VIF ไม่ได้บอกความสัมพันธ์กับตัวแปรตาม</p>
+<div class="rcell" data-title="Example 1.8 VIF ของอัตราดอกเบี้ย" data-h="200"><textarea>
+round(vif(lm(aaa_dif ~ cm10_dif + cm30_dif + ff_dif, data = rates)), 1)
+cor(rates$cm10_dif, rates$cm30_dif)
+</textarea></div>
+<p>VIF 14.4 และ 14.1 สูง แต่ BIC ยังเลือกตัวแบบที่มีทั้งสองตัว การตัดตัวแปรจึงไม่จำเป็นเสมอไป</p>
+<div class="rcell" data-title="สหสัมพันธ์ระหว่างตัวแปรทำนายกับ SE" data-h="360" data-params='[{"name":"rho","label":"ρ","min":0,"max":0.99,"step":0.01,"value":0.9}]'><textarea>
+set.seed(3)
+rho <- {{rho}}; n <- 100
+B <- t(replicate(500, {
+  x1 <- rnorm(n); x2 <- rho*x1 + sqrt(1 - rho^2)*rnorm(n)
+  y <- 1 + x1 + x2 + rnorm(n)
+  coef(lm.fit(cbind(1, x1, x2), y))[2:3] }))
+plot(B, pch = 20, xlim = c(-2, 4), ylim = c(-2, 4), xlab = "estimate of beta1", ylab = "estimate of beta2")
+points(1, 1, col = "red", pch = 4, cex = 2, lwd = 3)
+cat("VIF ทางทฤษฎี =", round(1/(1 - rho^2), 2), "  sd(beta1) =", round(sd(B[, 1]), 3),
+    "  cor(beta1, beta2) =", round(cor(B)[1, 2], 3), "\n")
+</textarea></div>
+
+<h3>ตัวอย่าง: อนุกรมเศรษฐกิจมหภาค Nelson–Plosser</h3>
+<p>ตัวแปรตามคือ log return ของดัชนีราคาหุ้น (<code>diff(log(sp))</code>) ตัวแปรทำนายคือผลต่างของ real GNP, real GNP ต่อหัว, log ดัชนีผลผลิตอุตสาหกรรม, log CPI, การจ้างงาน และอัตราผลตอบแทนหุ้นกู้ 30 ปี ให้แปลงข้อมูลก่อนแล้วจึงหาผลต่าง เพราะการหาผลต่างก่อนแล้วใส่ log หรือรากที่สองอาจได้จำนวนเชิงซ้อน</p>
+<div class="rcell" data-title="Example 1.9 ตัวแบบเต็มและ VIF" data-h="420"><textarea>
+np_full <- lm(diff(log(sp)) ~ diff(gnp.r) + diff(gnp.pc) + diff(log(ip)) +
+              diff(log(cpi)) + diff(emp) + diff(bnd), data = new_np)
+summary(np_full)
+round(vif(np_full), 1)
+</textarea></div>
+<p>มีเพียง <code>diff(log(ip))</code> และ <code>diff(bnd)</code> ที่มีนัยสำคัญที่ 0.05 ส่วน <code>diff(gnp.r)</code> กับ <code>diff(gnp.pc)</code> มี VIF สูง (สหสัมพันธ์ 0.96) ต่อไปใช้ <code>stepAIC()</code> ซึ่งเพิ่มหรือตัดตัวแปรทีละตัวตาม AIC</p>
+<div class="rcell" data-title="stepAIC และ Cp" data-h="760"><textarea>
+np_step <- stepAIC(np_full)
+summary(np_step)
+best_subsets(diff(log(sp)) ~ diff(gnp.r) + diff(gnp.pc) + diff(log(ip)) +
+             diff(log(cpi)) + diff(emp) + diff(bnd), new_np)
+np2 <- lm(diff(log(sp)) ~ diff(log(ip)) + diff(bnd), data = new_np)
+summary(np2)
+</textarea></div>
+<p><code>stepAIC()</code> ตัด <code>diff(emp)</code> และ <code>diff(log(cpi))</code> แล้วหยุดที่สี่ตัวแปร แต่ \(C_p\) ต่ำสุดที่ตัวแบบสองตัวแปร (3.8) การค้นหาแบบทีละขั้นจึงอาจหยุดเร็วเกินไป และตัวแบบที่ดีที่สุดขึ้นกับเกณฑ์ที่ใช้ เช่น ตัวแบบสี่ตัวแปรมี adjusted \(R^2\) สูงกว่าตัวแบบสองตัวแปร</p>
+
+<h2>1.7 Partial residual plot</h2>
+<p>กราฟนี้แสดงผลของตัวแปรหนึ่งหลังหักผลของตัวแปรอื่นออกแล้ว partial residual ของตัวแปรที่ \(j\) คือ</p>
+<div class="formula">$$Y_i-\Big(\hat\beta_0+\sum_{j'\ne j}X_{i,j'}\hat\beta_{j'}\Big)=X_{i,j}\hat\beta_j+\hat\epsilon_i$$</div>
+<div class="rcell" data-title="Example 1.10 partial residual เทียบกับกราฟตัวแปรเดียว" data-h="640"><textarea>
+m <- lm(aaa_dif ~ cm10_dif + cm30_dif, data = rates)
+par(mfrow = c(2, 2))
+crPlot(m, cm10_dif, pch = 20, smooth = FALSE)
+crPlot(m, cm30_dif, pch = 20, smooth = FALSE)
+for (v in c("cm10_dif", "cm30_dif")) {
+  plot(rates[[v]], rates$aaa_dif, pch = 20, xlab = v, ylab = "aaa_dif")
+  abline(lm(rates$aaa_dif ~ rates[[v]]), col = "blue", lwd = 2)
+}
+</textarea></div>
+<p>ความชันในสองกราฟบนน้อยกว่าสองกราฟล่าง เพราะ collinearity ทำให้ผลของตัวแปรหนึ่งลดลงเมื่อมีอีกตัวอยู่ในตัวแบบ</p>
+<div class="rcell" data-title="Example 1.11 partial residual ของตัวแบบ Nelson–Plosser" data-h="640"><textarea>
+d <- with(new_np, data.frame(y = diff(log(sp)), gnp.r = diff(gnp.r), gnp.pc = diff(gnp.pc),
+                             log.ip = diff(log(ip)), bnd = diff(bnd)))
+m4 <- lm(y ~ gnp.r + gnp.pc + log.ip + bnd, data = d)
+par(mfrow = c(2, 2))
+for (v in c("gnp.r", "gnp.pc", "log.ip", "bnd")) crPlot(m4, v, smooth = FALSE)
+</textarea></div>
+<p>ความชันของ <code>gnp.pc</code> เป็นลบเฉพาะเมื่อมี <code>gnp.r</code> อยู่ด้วย ตัวแปรที่สัมพันธ์สูงกับตัวอื่นมักมีความชันที่ขัดกับสามัญสำนึก</p>
+
+<h2>1.8 การ centering ตัวแปรทำนาย</h2>
+<p>Centering คือการแทน \(X_{i,k}\) ด้วย \(X_{i,k}-\bar X_k\) มีประโยชน์สองข้อ คือ ลด collinearity ใน polynomial regression และทำให้ \(\beta_0\) หมายถึงค่าคาดหมายของ \(Y\) เมื่อตัวแปรทุกตัวอยู่ที่ค่าเฉลี่ย</p>
+
+<h2>1.9 Orthogonal polynomials</h2>
+<p>Orthogonal polynomials สร้างให้ไม่มีสหสัมพันธ์กัน ใน R ใช้ <code>poly()</code> เหมาะกับพหุนามดีกรีสูงกว่า 2 อย่างไรก็ตาม ไม่แนะนำดีกรี 4 ขึ้นไป ควรใช้ nonparametric regression แทน และแม้ดีกรี 3 ก็มีรูปทรงจำกัด</p>
+<div class="rcell" data-title="สหสัมพันธ์: ดิบ, centered และ orthogonal" data-h="360"><textarea>
+x <- seq(1, 15, length = 30); xc <- x - mean(x)
+round(cor(cbind(x, x^2, x^3)), 3)
+round(cor(cbind(xc, xc^2, xc^3)), 3)
+round(cor(poly(x, 3)), 3)
+</textarea></div>
+
+<h2>1.10 สรุป</h2>
+<p>การถดถอยเชิงเส้นประมาณด้วย least squares และประเมินด้วย SE, ANOVA, \(R^2\) และเกณฑ์เลือกตัวแบบ Collinearity ทำให้ SE สูงและสัมประสิทธิ์ไม่เสถียร ต้องดูกราฟและตรวจข้อสมมติ ซึ่งเป็นหัวข้อของ Regression 2</p>
+
+<h2>แบบฝึกหัด</h2>
+<div class="ex"><b>แบบฝึกหัด 1.A</b> (R Lab ข้อ 1–3) ใช้ <code>USMacroG</code> หาผลต่างอันดับหนึ่งของทุกตัวแปร (ก) สร้าง scatterplot matrix ของ consumption, dpi, cpi, government, unemp และระบุตัวแปรที่น่าใช้พยากรณ์การเปลี่ยนแปลงของการบริโภค (ข) ปรับตัวแบบสี่ตัวแปรและระบุตัวแปรที่มีประโยชน์ (ค) ตาราง ANOVA ให้ข้อมูลเพิ่มสำหรับการเลือกตัวแปรหรือไม่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.A" data-save="1.A" data-h="640"><textarea>
+# ข้อมูล: USMacroG (อนุกรมรายไตรมาส)
+# ฟังก์ชันที่ใช้ได้: apply(), diff(), pairs(), lm(), summary(), anova()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.B</b> (R Lab ข้อ 4–7) เลือกตัวแปรด้วย <code>stepAIC()</code> เปรียบเทียบ AIC ตรวจ VIF และอ่าน partial residual plot
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.B" data-save="1.B" data-h="900"><textarea>
+# สร้างข้อมูลผลต่างและตัวแบบของแบบฝึกหัด 1.A ก่อน
+# ฟังก์ชันที่ใช้ได้: stepAIC(), AIC(), vif(), crPlot()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.C</b> (ข้อ 1) ให้ \(Y_i=1.4+1.7X_i+\epsilon_i\), \(\epsilon_i\sim N(0,0.3)\) โดย 0.3 คือความแปรปรวน (ก) หาค่าเฉลี่ย ส่วนเบี่ยงเบนมาตรฐานแบบมีเงื่อนไขเมื่อ \(X_i=1\) และ \(P(Y_i\le3\mid X_i=1)\) (ข) ถ้า \(X_i\sim N(1,0.7)\) จงหาการแจกแจงของ \(Y_i\) และ \(P(Y_i\le 3)\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.C" data-save="1.C" data-h="420"><textarea>
+# ฟังก์ชันที่ใช้ได้: pnorm(), sqrt()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.D</b> (ข้อ 2–3) (ก) แสดงว่าเมื่อ \(\epsilon_i\) เป็น i.i.d. \(N(0,\sigma^2)\) ค่าประมาณ least squares เป็น maximum likelihood estimate (ข) แสดงที่มาของสูตร \(\operatorname{Var}(\hat\beta_1)\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.D" data-save="1.D" data-h="420"><textarea>
+# ข้อพิสูจน์: เขียนเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.E</b> (ข้อ 4) ให้ \(X\) มี 30 ค่าห่างเท่ากันตั้งแต่ 1 ถึง 15 หาสหสัมพันธ์และ VIF ของ \(X, X^2\) ก่อนและหลัง centering
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.E" data-save="1.E" data-h="420"><textarea>
+x <- seq(1, 15, length = 30)
+# ฟังก์ชันที่ใช้ได้: cor(), mean()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.F</b> (ข้อ 5–6) (ก) ตัวแบบสามตัวแปร \(n=40\), \(r_{Y\hat Y}=0.65\), total SS = 100 หา \(R^2\), residual SS, regression SS และ \(s^2\) (ข) ข้อมูล 66 ค่า ตัวแปรทั้งหมด 5 ตัว total SS = 48 residual SS ของตัวแบบ 3, 4 และ 5 ตัวแปรคือ 12.2, 10.1 และ 10.0 คำนวณ \(C_p\), \(R^2\) และเลือกตัวแบบ
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.F" data-save="1.F" data-h="420"><textarea>
+# ใช้เซลล์นี้เป็นเครื่องคำนวณ
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.G</b> (ข้อ 7–8) (ก) ตัวแบบกำลังสองให้ p-value ของ \(\beta_1\) = 0.67 และ \(\beta_2\) = 0.84 สรุปได้หรือไม่ว่าทั้งสองเป็นศูนย์ (ข) หาสูตร \(\hat\beta_1\) ของการถดถอยผ่านจุดกำเนิด \(y_i=\beta_1X_i+\epsilon_i\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.G" data-save="1.G" data-h="420"><textarea>
+# (ก) ทดลองกับข้อมูลจำลองได้ ฟังก์ชันที่ใช้ได้: rnorm(), lm(), summary()
+# (ข) เขียนที่มาของสูตรเป็น comment
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.H</b> (ข้อ 9) เติมตาราง ANOVA ของตัวแบบสองตัวแปร กำหนด p-value ของ regression = 0.04, SS error = 5.66 และ df รวม = 15
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.H" data-save="1.H" data-h="420"><textarea>
+# ฟังก์ชันที่ใช้ได้: qf()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 1.I</b> (ข้อ 10) ปรับตัวแบบเส้นตรงที่ noise แจกแจง t ด้วย maximum likelihood ได้ค่าประมาณ \((\theta_1,\theta_2,\theta_3,\theta_4)=(0.511, 1.042, 0.152, 4.133)\) และ SE \((0.00697, 0.11522, 0.01209, 0.93492)\) ค่า convergence = 0 (ก) MLE ของความชัน (ข) SE ของ degrees of freedom (ค) ช่วงความเชื่อมั่น 95% ของส่วนเบี่ยงเบนมาตรฐานของ noise (ง) <code>optim</code> ลู่เข้าหรือไม่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 1.I" data-save="1.I" data-h="420"><textarea>
+# คำนวณจากค่าประมาณและ SE ในโจทย์
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>

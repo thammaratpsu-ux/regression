@@ -1,0 +1,40 @@
+<h1>Cross-sectional data / Regression 1 - 3 [student]</h1>
+<p class="lede">สื่อการสอนเชิงโต้ตอบ การวิเคราะห์การถดถอยสำหรับข้อมูลภาคตัดขวางด้วย R</p>
+
+<div class="objectives"><b>วิธีใช้</b>
+<ul>
+<li>เลือกบทจากแถบด้านซ้าย Regression 1–3 ตรงกับบทที่ 9–11 ของแบบเรียน และเรียงหัวข้อตามลำดับเดิม (เช่น หัวข้อ 1.6 ตรงกับ 9.6)</li>
+<li>เมื่อตัวบอกสถานะด้านซ้ายแสดง “R พร้อมใช้งาน” ให้กดปุ่ม <b>▶ รัน</b> ในเซลล์ หรือกด <code>Ctrl/⌘ + Enter</code> ขณะพิมพ์ในเซลล์</li>
+<li>แก้โค้ดได้ทุกเซลล์ ปุ่ม <b>↺ คืนค่าเดิม</b> นำโค้ดต้นฉบับกลับมา บางเซลล์มีแถบเลื่อนสำหรับปรับค่าพารามิเตอร์ และรันใหม่ให้อัตโนมัติ</li>
+<li>ทุกเซลล์ใช้ R session เดียวกัน หากเซลล์ใดอ้างตัวแปรจากเซลล์ก่อนหน้า ให้รันเซลล์ก่อนหน้าก่อน หรือกดปุ่ม “รันทุกเซลล์ในบทนี้”</li>
+<li>แต่ละแบบฝึกหัดมีเซลล์กรอบสีน้ำเงินสำหรับเขียนโค้ดและคำตอบ ฉบับนี้ไม่มีเฉลย</li>
+<li>คำตอบบันทึกอัตโนมัติเฉพาะในเบราว์เซอร์และเครื่องที่ใช้อยู่ หากต้องส่งงาน ให้คัดลอกคำตอบไปไว้ในไฟล์ของตนเอง การล้างข้อมูลเบราว์เซอร์จะลบคำตอบที่บันทึกไว้</li>
+<li>R ทำงานในเบราว์เซอร์ผ่าน webR ไม่ต้องติดตั้งโปรแกรม การโหลดครั้งแรกใช้เวลาประมาณ 10–30 วินาที ขึ้นกับความเร็วอินเทอร์เน็ต</li>
+</ul></div>
+
+<div class="callout">ชุดข้อมูลถูกโหลดไว้ล่วงหน้าแล้ว คำสั่ง <code>library(...)</code> ของแพ็กเกจ AER, Ecdat, MASS, car, faraway และ leaps พิมพ์ได้ตามเดิมแต่ไม่โหลดแพ็กเกจจริง สื่อนี้ใช้ฟังก์ชันทดแทนที่เขียนด้วย base R ได้แก่ <code>vif()</code>, <code>stepAIC()</code>, <code>best_subsets()</code> (แทน <code>regsubsets()</code>), <code>boxcox()</code>, <code>bcPower()</code>, <code>crPlot()</code>, <code>halfnorm()</code> และ <code>lts_fit()</code> (แทน <code>ltsReg()</code> ให้ค่าประมาณโดยวิธีสุ่มจุดเริ่มต้น จึงอาจต่างจากแพ็กเกจเล็กน้อย)</div>
+
+<h2>ทดสอบการทำงานของ R</h2>
+<div class="rcell" data-title="ตรวจสอบระบบ" data-h="420"><textarea>
+R.version.string
+sapply(list(weekint = weekint, CPS1988 = CPS1988, HousePrices = HousePrices,
+            CreditCard = CreditCard, USMacroG = USMacroG), dim)
+pairs(rates, pch = ".", main = "Weekly interest rate changes")
+</textarea></div>
+
+<h2>ชุดข้อมูล</h2>
+<table class="t">
+<tr><th>ชื่อใน R</th><th>คำอธิบาย</th><th>บท</th></tr>
+<tr><td><code>weekint</code>, <code>rates</code></td><td>อัตราดอกเบี้ยรายสัปดาห์ 1977–1993 และผลต่างอันดับหนึ่ง</td><td>1, 2</td></tr>
+<tr><td><code>Capm</code></td><td>ผลตอบแทนส่วนเกินรายเดือนของอุตสาหกรรมอาหาร (<code>rfood</code>) และตลาด (<code>rmrf</code>) หน่วยร้อยละ</td><td>1</td></tr>
+<tr><td><code>new_np</code></td><td>อนุกรมเศรษฐกิจมหภาคสหรัฐฯ รายปี 1909–1970 (Nelson–Plosser)</td><td>1</td></tr>
+<tr><td><code>USMacroG</code></td><td>ตัวแปรเศรษฐกิจมหภาคสหรัฐฯ รายไตรมาส 1950–2000</td><td>1</td></tr>
+<tr><td><code>CPS1988</code></td><td>การสำรวจประชากรสหรัฐฯ มีนาคม 1988 จำนวน 28,155 คน</td><td>2</td></tr>
+<tr><td><code>ZeroPrices</code></td><td>ราคาพันธบัตร zero-coupon 40 รุ่น</td><td>3</td></tr>
+<tr><td><code>CreditCard</code></td><td>ผลการสมัครบัตรเครดิต 1,319 ราย</td><td>3</td></tr>
+<tr><td><code>HousePrices</code></td><td>ราคาบ้านที่เมือง Windsor รัฐ Ontario ปี 1987</td><td>3</td></tr>
+<tr><td><code>r1</code></td><td>อัตราดอกเบี้ยจากคอลัมน์ <code>r1</code> ของชุดข้อมูล Irates (แพ็กเกจ Ecdat)</td><td>3</td></tr>
+<tr><td><code>ex2E</code>–<code>ex2H</code></td><td>ข้อมูลสำหรับแบบฝึกหัดอ่านกราฟวินิจฉัย 2.E–2.H</td><td>2</td></tr>
+</table>
+
+<div class="callout warn">ตัวอย่างบางรายการในแบบเรียนใช้ไฟล์ข้อมูลที่ไม่มีในสื่อนี้ (ราคาพันธบัตรจำลอง ความถี่การผิดนัดชำระหนี้ของ Moody’s และราคา STRIPS) เซลล์ของตัวอย่างเหล่านั้นใช้<b>ข้อมูลจำลองหรือข้อมูลชุดอื่น</b> และระบุไว้ในเนื้อหา ตัวเลขจากเซลล์ดังกล่าวจึงไม่ตรงกับแบบเรียน</div>

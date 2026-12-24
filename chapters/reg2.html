@@ -1,0 +1,236 @@
+<h1>Regression 2: การวินิจฉัยและแก้ปัญหา (Troubleshooting)</h1>
+<p class="lede">Leverage, studentized residual, Cook’s distance และการตรวจข้อสมมติของตัวแบบ</p>
+<p><button class="runall">▶ รันทุกเซลล์ในบทนี้</button></p>
+
+<div class="objectives"><b>จุดประสงค์การเรียนรู้</b>
+<ul>
+<li>แยก high-leverage point, residual outlier และ high-influence case ได้</li>
+<li>คำนวณและอ่าน leverage, rstudent และ Cook’s D ได้</li>
+<li>ตรวจ nonnormality, nonconstant variance และ nonlinearity จากกราฟ residual ได้</li>
+<li>เลือกวิธีแก้ เช่น การแปลงข้อมูล การเพิ่มพจน์กำลังสอง และ weighted least squares ได้</li>
+</ul></div>
+
+<h2>2.1 Regression diagnostics</h2>
+<p>ปัญหาอาจมาจากข้อมูล (บันทึกผิด ติดป้ายตัวแปรผิด ค่าหายถูกแทนด้วยศูนย์) หรือจากตัวแบบที่ไม่ตรงกับความจริง Least squares ไม่ทนต่อปัญหาเหล่านี้ (highly nonrobust) จึงต้องดูข้อมูลดิบก่อน แล้วตรวจ residual หลังปรับตัวแบบ</p>
+
+<h3>ตัวอย่าง: high leverage และ residual outlier (ข้อมูลจำลอง)</h3>
+<p>ข้อมูล 11 ค่า \(X=1,\dots,10,50\) และ \(Y=1+X+\epsilon\), \(\epsilon\sim N(0,1)\) มีสามกรณี (ก) บันทึกถูกต้อง (ข) \(Y\) ของจุดที่ 11 บันทึกเป็น 5.254 แทน 50.254 (ค) \(X\) ของจุดที่ 11 บันทึกเป็น 5.5 แทน 50</p>
+<div class="rcell" data-title="สามกรณี: เส้นถดถอย rstudent และ leverage" data-h="620"><textarea>
+set.seed(10)
+x <- c(1:10, 50); y <- 1 + x + rnorm(11); y[11] <- 50.254
+cases <- list(a = data.frame(x, y),
+              b = data.frame(x, y = replace(y, 11, 5.254)),
+              c = data.frame(x = replace(x, 11, 5.5), y))
+par(mfrow = c(3, 3), mar = c(4, 4, 2, 1))
+for (nm in names(cases)) { d <- cases[[nm]]
+  plot(y ~ x, data = d, main = paste("case", nm), pch = 20); points(d$x[11], d$y[11], col = "red", pch = 19)
+  abline(lm(y ~ x, data = d)) }
+for (nm in names(cases)) plot(rstudent(lm(y ~ x, data = cases[[nm]])), type = "h", ylab = "rstudent")
+for (nm in names(cases)) { plot(hatvalues(lm(y ~ x, data = cases[[nm]])), type = "h", ylim = c(0, 1), ylab = "leverage")
+  abline(h = 4/11, lty = 2) }
+</textarea></div>
+<p>ปรับตำแหน่งของจุดที่ 11 แล้วสังเกตค่าทั้งสาม</p>
+<div class="rcell" data-title="ย้ายจุดที่ 11" data-h="380" data-params='[{"name":"x11","label":"X ของจุดที่ 11","min":1,"max":50,"step":1,"value":50},{"name":"y11","label":"Y ของจุดที่ 11","min":0,"max":60,"step":1,"value":5}]'><textarea>
+set.seed(10)
+x <- c(1:10, {{x11}}); y <- c(1 + 1:10 + rnorm(10), {{y11}})
+f <- lm(y ~ x)
+plot(x, y, pch = 20, xlim = c(0, 50), ylim = c(0, 60)); points(x[11], y[11], col = "red", pch = 19, cex = 1.4)
+abline(f, lwd = 2); abline(lm(y[1:10] ~ x[1:10]), lty = 2, col = "blue")
+cat("slope =", round(coef(f)[2], 3), " leverage =", round(hatvalues(f)[11], 3),
+    " rstudent =", round(rstudent(f)[11], 2), " Cook's D =", round(cooks.distance(f)[11], 2), "\n")
+</textarea></div>
+
+<h3>2.1.1 Leverage</h3>
+<p>fitted value เป็นผลรวมถ่วงน้ำหนักของค่าตอบสนอง \(\hat Y_i=\sum_jH_{ij}Y_j\) โดยน้ำหนักขึ้นกับ \(X\) เท่านั้น \(H_{ii}\) คือ leverage ของหน่วยที่ \(i\) ถ้า \(H_{ii}\) ใหญ่ \(\hat Y_i\) ถูกกำหนดโดย \(Y_i\) เองมาก residual จึงเล็กและไม่สะท้อน \(\epsilon_i\)</p>
+<p>ค่าเฉลี่ยของ \(H_{ii}\) เท่ากับ \((p+1)/n\) เกณฑ์ทั่วไปถือว่าสูงเมื่อ \(H_{ii}&gt;2(p+1)/n\) กรณีตัวแปรเดียว</p>
+<div class="formula">$$H_{ii}=\frac1n+\frac{(X_i-\bar X)^2}{\sum (X_i-\bar X)^2}$$</div>
+
+<h3>2.1.2 ชนิดของ residual</h3>
+<table class="t">
+<tr><th>ชนิด</th><th>สูตร</th><th>ฟังก์ชัน R</th></tr>
+<tr><td>Raw</td><td>\(\hat\epsilon_i=Y_i-\hat Y_i\)</td><td><code>residuals()</code></td></tr>
+<tr><td>Standardized (internally studentized)</td><td>\(\hat\epsilon_i/(\hat\sigma_\epsilon\sqrt{1-H_{ii}})\)</td><td><code>rstandard()</code></td></tr>
+<tr><td>Externally studentized (rstudent)</td><td>\(\hat\epsilon_i/(\hat\sigma_{\epsilon,(-i)}\sqrt{1-H_{ii}})\)</td><td><code>rstudent()</code></td></tr>
+</table>
+<p>rstudent เหมาะที่สุดสำหรับการวินิจฉัย เพราะประมาณ \(\sigma_\epsilon\) โดยไม่ใช้หน่วยที่ \(i\) outlier จึงไม่ทำให้ตัวหารพองเอง ตำราและโปรแกรมแต่ละแหล่งอาจนิยาม standardized และ studentized ต่างกัน นิยามข้างต้นตรงกับ R</p>
+<div class="rcell" data-title="raw เทียบกับ rstudent ในกรณี (ข)" data-h="340"><textarea>
+set.seed(10)
+x <- c(1:10, 50); y <- 1 + x + rnorm(11); y[11] <- 5.254
+f <- lm(y ~ x)
+round(cbind(raw = residuals(f), standardized = rstandard(f), rstudent = rstudent(f), leverage = hatvalues(f)), 3)
+</textarea></div>
+
+<h3>2.1.3 Cook’s distance</h3>
+<p>Leverage สูงหรือ rstudent ใหญ่เป็นเพียงปัญหาที่อาจเกิดขึ้น Cook’s D วัด influence จริง คือ fitted values เปลี่ยนเท่าใดเมื่อลบหน่วยที่ \(i\)</p>
+<div class="formula">$$D_i=\frac{\sum_{j=1}^n\{\hat Y_j-\hat Y_j(-i)\}^2}{(p+1)s^2}$$</div>
+<p>ใช้กราฟ \(\sqrt{D_i}\) เทียบลำดับข้อมูล หรือ half-normal plot แล้วมองหาจุดที่แยกจากกลุ่ม (ไม่ได้ตรวจความเป็นเส้นตรง)</p>
+<div class="rcell" data-title="Cook's D และ half-normal plot ของสามกรณี" data-h="460"><textarea>
+set.seed(10)
+x <- c(1:10, 50); y <- 1 + x + rnorm(11); y[11] <- 50.254
+L <- list(a = lm(y ~ x), b = lm(replace(y, 11, 5.254) ~ x), c = lm(y ~ replace(x, 11, 5.5)))
+par(mfrow = c(2, 3))
+for (nm in names(L)) plot(sqrt(cooks.distance(L[[nm]])), type = "h", main = nm, ylab = "sqrt(D)")
+for (nm in names(L)) halfnorm(sqrt(cooks.distance(L[[nm]])), main = nm, ylab = "sqrt(D)")
+</textarea></div>
+
+<h3>ตัวอย่าง: ค่าหายที่ถูกบันทึกเป็นศูนย์</h3>
+<p>แบบเรียนรายงานกรณีที่ <code>cm30</code> ช่วง 371 สัปดาห์แรกไม่มีข้อมูลและถูกลงรหัสเป็น 0 ทำให้ผลต่าง ณ สัปดาห์ที่ 372 สูงผิดปกติ ชุดข้อมูลในสื่อนี้ไม่มีค่าหาย เซลล์ต่อไปนี้จึง<b>จำลองความผิดพลาดนั้น</b>โดยแทน 371 ค่าแรกด้วยศูนย์ ผลต่างที่ผิดปกติอยู่ที่ดัชนี 371 (ค่าที่ 372 ลบค่าที่ 371)</p>
+<div class="rcell" data-title="จำลองค่าหายเป็นศูนย์" data-h="640"><textarea>
+bad <- weekint; bad$cm30[1:371] <- 0
+d <- data.frame(aaa_dif = diff(bad$aaa), cm10_dif = diff(bad$cm10), cm30_dif = diff(bad$cm30))
+f <- lm(aaa_dif ~ cm10_dif + cm30_dif, data = d)
+par(mfrow = c(3, 2))
+plot(hatvalues(f), type = "h", ylab = "leverage"); plot(rstudent(f), ylab = "rstudent")
+plot(cooks.distance(f), type = "h", ylab = "Cook's D")
+plot(366:378, cooks.distance(f)[366:378], type = "h", xlab = "Index", ylab = "Cook's D")
+plot(bad$cm10, type = "l", ylab = "cm10"); plot(bad$cm30, type = "l", ylab = "cm30")
+which.max(cooks.distance(f))
+</textarea></div>
+<div class="callout warn">ต้องพล็อตข้อมูลดิบทุกอนุกรมก่อนวิเคราะห์ และควรใช้รหัสที่ไม่ใช่ตัวเลข (เช่น <code>NA</code>) แทนค่าหาย</div>
+
+<h2>2.2 การตรวจข้อสมมติของตัวแบบ</h2>
+<p>ปัญหาที่ต้องตรวจมีสี่ข้อ คือ (1) nonnormality (2) nonconstant variance (3) nonlinearity และ (4) correlation ของ error ข้อ (4) กล่าวถึงในเนื้อหาอนุกรมเวลาของแบบเรียน</p>
+
+<h3>2.2.1 Nonnormality</h3>
+<p>ตรวจด้วย normal probability plot, boxplot และ histogram โดยถือว่า \(|\text{rstudent}|&gt;2\) เป็น outlier และ \(&gt;3\) เป็น extreme outlier (เกณฑ์คร่าว ๆ) ควรตรวจความแปรปรวนคงที่ก่อน เพราะ normal plot สมมติว่าข้อมูลมีการแจกแจงเดียวกัน</p>
+<div class="rcell" data-title="รูปร่างของ normal plot ตามการแจกแจงของ error" data-h="360" data-params='[{"name":"df","label":"t degrees of freedom","min":1,"max":30,"step":1,"value":3},{"name":"skew","label":"ความเบ้ (0 = สมมาตร, 1 = เบ้ขวามาก)","min":0,"max":1,"step":0.1,"value":0}]'><textarea>
+set.seed(5)
+n <- 200; x <- runif(n, 0, 10)
+e <- (1 - {{skew}})*rt(n, df = {{df}}) + {{skew}}*(rexp(n) - 1)*2
+res <- rstudent(lm(1 + x + e ~ x))
+par(mfrow = c(1, 3))
+qqnorm(res); qqline(res, col = "red")
+hist(res, breaks = 25, main = "Histogram")
+boxplot(res, main = "Boxplot")
+cat("|rstudent| > 2:", sum(abs(res) > 2), "  |rstudent| > 3:", sum(abs(res) > 3), "\n")
+</textarea></div>
+<p>แนวปฏิบัติเมื่อพบ outlier</p>
+<ul>
+<li>ตรวจว่าเกิดจากความผิดพลาดหรือไม่ ถ้าใช่ให้แก้ ถ้าแก้ไม่ได้ให้ตัดออก</li>
+<li>ไม่แนะนำให้ตัด outlier ที่ไม่ทราบว่าผิดเป็นกิจวัตร แต่ควรวิเคราะห์ซ้ำโดยตัดออกเพื่อดูว่าข้อสรุปเปลี่ยนหรือไม่</li>
+<li>การแปลงตัวแปรตามมักช่วยได้ แต่อาจสร้าง outlier ใหม่ เช่น log ของค่าใกล้ศูนย์</li>
+<li>ในข้อมูลการเงิน outlier มักเป็นค่าจริงที่เกิดจากความผันผวนของตลาด</li>
+</ul>
+<div class="callout">Least squares ยังไม่เอนเอียงแม้ error ไม่ปกติ SE ยังถูกต้อง และช่วงความเชื่อมั่นใกล้เคียงจาก central limit theorem แต่การแจกแจงที่เบ้หรือหางหนักมากทำให้ค่าประมาณแปรปรวนสูง</div>
+
+<h3>2.2.2 Nonconstant variance (heteroskedasticity)</h3>
+<p>ตรวจด้วยกราฟค่าสัมบูรณ์ของ residual เทียบ fitted values และตัวแปรทำนาย พร้อมเส้น scatterplot smoother เช่น loess ผลเสียคือ unweighted least squares ไม่มีประสิทธิภาพ และ SE กับช่วงความเชื่อมั่นอาจผิดมาก วิธีแก้คือแปลงตัวแปรตาม หรือใช้ weighted least squares</p>
+<div class="formula">$$\min_{\beta}\sum_{i=1}^n w_i\{Y_i-f(X_i;\beta)\}^2,\qquad w_i\approx 1/\operatorname{Var}(Y_i\mid X_i)$$</div>
+<div class="rcell" data-title="OLS เทียบกับ WLS" data-h="360" data-params='[{"name":"g","label":"ระดับ heteroskedasticity","min":0,"max":2,"step":0.25,"value":1}]'><textarea>
+set.seed(7)
+n <- 150; x <- runif(n, 1, 10); g <- {{g}}
+y <- 2 + 3*x + rnorm(n, 0, 0.5*x^g)
+ols <- lm(y ~ x); wls <- lm(y ~ x, weights = 1/x^(2*g))
+par(mfrow = c(1, 2))
+plot(x, y, pch = 20); abline(ols); abline(wls, col = "red", lty = 2)
+plot(fitted(ols), abs(rstudent(ols)), xlab = "fitted", ylab = "|rstudent|")
+lines(lowess(fitted(ols), abs(rstudent(ols))), col = "red", lwd = 2)
+rbind(OLS = summary(ols)$coef[2, 1:2], WLS = summary(wls)$coef[2, 1:2])
+</textarea></div>
+
+<h3>2.2.3 Nonlinearity</h3>
+<p>แนวโน้มโค้งในกราฟ residual เทียบตัวแปรทำนายแสดงว่าผลของตัวแปรนั้นไม่เป็นเส้นตรง ทำให้ค่าประมาณเอนเอียง พยากรณ์ไม่ดี และช่วงความเชื่อมั่นมีความครอบคลุมจริงต่างจากค่าที่ระบุ (nominal) วิธีแก้คือแปลงตัวแปรตาม polynomial regression หรือ nonparametric regression (spline, loess)</p>
+
+<h3>ตัวอย่าง: การตรวจ nonlinearity (ข้อมูลจำลอง)</h3>
+<p>ข้อมูลจำลองมีสองตัวแปร ความสัมพันธ์กับ <code>x1</code> เป็นกำลังสองบนสเกล log ขั้นตอนคือ ปรับตัวแบบเชิงเส้น ตรวจ residual เพิ่ม \(X_1^2\) แล้วใช้ \(\log Y\)</p>
+<div class="rcell" data-title="ขั้นที่ 1: ข้อมูลดิบและ residual ของตัวแบบเชิงเส้น" data-h="640"><textarea>
+set.seed(8)
+n <- 200; sim <- data.frame(x1 = runif(n), x2 = 0.65 + 0.33*rbeta(n, 3, 1))
+sim$y <- exp(1 + 0.3*sim$x1 + 1.5*sim$x1^2 + 1.2*sim$x2 + rnorm(n, 0, 0.18))
+fa <- lm(y ~ x1 + x2, data = sim); res <- rstudent(fa)
+par(mfrow = c(3, 2))
+plot(sim$x1, sim$y); plot(sim$x2, sim$y)
+qqnorm(res); qqline(res); hist(res, breaks = 25)
+for (v in c("x1", "x2")) { plot(sim[[v]], res, xlab = v); lines(lowess(sim[[v]], res), col = "red", lwd = 2) }
+</textarea></div>
+<div class="rcell" data-title="ขั้นที่ 2: เพิ่ม x1^2 และแปลง log" data-h="640"><textarea>
+fb <- lm(y ~ x1 + I(x1^2) + x2, data = sim)
+fc <- lm(log(y) ~ x1 + I(x1^2) + x2, data = sim)
+par(mfrow = c(3, 2))
+for (f in list(fb, fc)) {
+  plot(fitted(f), abs(rstudent(f)), xlab = "fitted", ylab = "|rstudent|")
+  lines(lowess(fitted(f), abs(rstudent(f))), col = "red", lwd = 2)
+}
+for (v in c("x1", "x2")) { plot(sim[[v]], rstudent(fc), xlab = v, ylab = "rstudent (log model)") }
+qqnorm(rstudent(fb), main = "Y model"); qqline(rstudent(fb))
+qqnorm(rstudent(fc), main = "log(Y) model"); qqline(rstudent(fc))
+</textarea></div>
+<p>ตัวแบบ \(\log Y\) ที่มี \(X_1^2\) ลดทั้ง heteroskedasticity และความเบ้ของ residual</p>
+
+<h2>2.3 สรุป</h2>
+<p>ให้ดูข้อมูลดิบก่อน ใช้ rstudent สำหรับ outlier ใช้ leverage สำหรับจุดที่ \(X\) ผิดปกติ และใช้ Cook’s D สำหรับ influence จากนั้นตรวจ normality, variance และ linearity หากต้องการทราบว่าสหสัมพันธ์ใดก่อให้เกิด collinearity ต้องใช้ collinearity diagnostics เพิ่มเติม เพราะ VIF ไม่ได้ระบุ</p>
+
+<h2>แบบฝึกหัด R Lab: การสำรวจประชากรปัจจุบัน (CPS1988)</h2>
+<p>ข้อมูลนี้เป็น <b>cross-sectional data</b> คือสำรวจ ณ เวลาเดียว ต่างจาก longitudinal data ที่ติดตามหน่วยเดิมตามเวลา และ panel data ที่มีทั้งสองมิติ ตัวแปร ได้แก่ <code>wage</code> (ดอลลาร์ต่อสัปดาห์), <code>education</code> (ปี), <code>experience</code> = อายุ − การศึกษา − 6 (ใช้แทนประสบการณ์จริง) และ <code>ethnicity</code> (cauc, afam) สัมประสิทธิ์ของ ethnicity คือผลต่างของค่าคาดหมายระหว่างสองกลุ่มเมื่อการศึกษาและประสบการณ์เท่ากัน</p>
+
+<div class="ex"><b>แบบฝึกหัด 2.A</b> (ข้อ 1) ปรับตัวแบบ <code>wage ~ education + experience + ethnicity</code> และอธิบายกราฟ residual ห้าช่อง
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.A" data-save="2.A" data-h="900"><textarea>
+# ข้อมูล: CPS1988 (wage, education, experience, ethnicity)
+# ฟังก์ชันที่ใช้ได้: lm(), rstudent(), fitted(), plot(), lowess(), qqnorm(), par()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.B</b> (ข้อ 2–3) ปรับ <code>log(wage) ~ education + experience</code> ตรวจ residual เสนอและทดลองตัวแบบที่ดีขึ้น
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.B" data-save="2.B" data-h="640"><textarea>
+# ข้อมูล: CPS1988
+# ฟังก์ชันที่ใช้ได้: lm(), log(), rstudent(), plot(), qqnorm()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.C</b> (ข้อ 4) อธิบายผลของ education, experience และ ethnicity ต่อค่าจ้างด้วยตัวแบบสุดท้าย พร้อมกราฟ
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.C" data-save="2.C" data-h="420"><textarea>
+# ใช้ตัวแบบที่เลือกในแบบฝึกหัด 2.B
+# ฟังก์ชันที่ใช้ได้: coef(), predict(), exp(), plot(), lines()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.D</b> (ข้อ 5) ตรวจ high-leverage points และ Cook’s D ของตัวแบบสุดท้าย
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.D" data-save="2.D" data-h="420"><textarea>
+# ใช้ตัวแบบที่เลือกในแบบฝึกหัด 2.B
+# ฟังก์ชันที่ใช้ได้: hatvalues(), cooks.distance(), halfnorm()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<h2>แบบฝึกหัดการอ่านกราฟวินิจฉัย</h2>
+<p>ข้อ 2.E–2.H ดัดแปลงจากแบบฝึกหัดข้อ 1–4 ข้อมูลในเซลล์เป็น<b>ข้อมูลจำลองให้มีลักษณะใกล้เคียงกับรูปในแบบเรียน</b> กราฟแต่ละชุดประกอบด้วย (a) rstudent เทียบ x (b) |rstudent| เทียบ fitted (c) normal QQ (d) ACF (e) \(\sqrt{D}\) เทียบลำดับ (f) half-normal ให้ระบุปัญหาและวิธีแก้</p>
+
+<div class="ex"><b>แบบฝึกหัด 2.E</b>
+<div class="rcell" data-title="โจทย์ 2.E" data-w="760" data-h="500"><textarea>
+diag6(ex2E$x, ex2E$y)
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.E" data-save="2.E" data-h="420"><textarea>
+# ข้อมูล: ex2E$x และ ex2E$y (ชุดเดียวกับกราฟด้านบน)
+# ระบุปัญหาและวิธีแก้เป็น comment แล้วทดลองปรับตัวแบบเพื่อตรวจสอบ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.F</b>
+<div class="rcell" data-title="โจทย์ 2.F" data-w="760" data-h="500"><textarea>
+diag6(ex2F$x, ex2F$y)
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.F" data-save="2.F" data-h="420"><textarea>
+# ข้อมูล: ex2F$x และ ex2F$y (ชุดเดียวกับกราฟด้านบน)
+# ระบุปัญหาและวิธีแก้เป็น comment แล้วทดลองปรับตัวแบบเพื่อตรวจสอบ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.G</b>
+<div class="rcell" data-title="โจทย์ 2.G" data-w="760" data-h="500"><textarea>
+diag6(ex2G$x, ex2G$y)
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.G" data-save="2.G" data-h="420"><textarea>
+# ข้อมูล: ex2G$x และ ex2G$y (ชุดเดียวกับกราฟด้านบน)
+# ระบุปัญหาและวิธีแก้เป็น comment แล้วทดลองปรับตัวแบบเพื่อตรวจสอบ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.H</b>
+<div class="rcell" data-title="โจทย์ 2.H" data-w="760" data-h="500"><textarea>
+diag6(ex2H$x, ex2H$y)
+</textarea></div>
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.H" data-save="2.H" data-h="420"><textarea>
+# ข้อมูล: ex2H$x และ ex2H$y (ชุดเดียวกับกราฟด้านบน)
+# ระบุปัญหาและวิธีแก้เป็น comment แล้วทดลองปรับตัวแบบเพื่อตรวจสอบ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 2.I</b> (ข้อ 5) หน่วยหนึ่งมี leverage สูงแต่ Cook’s D ต่ำ เกิดขึ้นได้อย่างไร
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 2.I" data-save="2.I" data-h="420"><textarea>
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>

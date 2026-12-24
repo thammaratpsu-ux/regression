@@ -1,0 +1,310 @@
+<h1>Regression 3: หัวข้อขั้นสูง (Advanced Topics)</h1>
+<p class="lede">ทฤษฎีเมทริกซ์ การถดถอยไม่เชิงเส้น การแปลงข้อมูล การถดถอยแบบทวิภาค robust regression การพยากรณ์เชิงเส้นที่ดีที่สุด และ regression hedging</p>
+<p><button class="runall">▶ รันทุกเซลล์ในบทนี้</button></p>
+
+<div class="objectives"><b>จุดประสงค์การเรียนรู้</b>
+<ul>
+<li>เขียนตัวประมาณ least squares, MLE และ GLS ในรูปเมทริกซ์ได้</li>
+<li>ปรับตัวแบบ nonlinear regression ด้วย <code>nls()</code> และ <code>optim()</code> ได้</li>
+<li>ใช้ transform-both-sides, Box–Cox และ logistic regression ได้</li>
+<li>อธิบายหลักของ robust regression, best linear prediction และ regression hedging ได้</li>
+</ul></div>
+
+<h2>3.1 ทฤษฎีของการถดถอยเชิงเส้น</h2>
+<p>เขียนตัวแบบเป็น \(\mathbf Y=\mathbf X\boldsymbol\beta+\boldsymbol\epsilon\) โดย \(\mathbf X\) มีขนาด \(n\times(p+1)\) ตัวประมาณ least squares และความแปรปรวนร่วมคือ</p>
+<div class="formula">$$\hat{\boldsymbol\beta}=(\mathbf X^T\mathbf X)^{-1}\mathbf X^T\mathbf Y,\qquad \operatorname{COV}(\hat{\boldsymbol\beta}\mid \mathbf X)=\sigma_\epsilon^2(\mathbf X^T\mathbf X)^{-1}$$</div>
+<p>fitted values คือ \(\hat{\mathbf Y}=\mathbf H\mathbf Y\) โดย \(\mathbf H=\mathbf X(\mathbf X^T\mathbf X)^{-1}\mathbf X^T\) คือ hat matrix และ leverage คือสมาชิกแนวทแยง \(H_{ii}\)</p>
+<div class="rcell" data-title="คำนวณด้วยเมทริกซ์และเทียบกับ lm()" data-h="360"><textarea>
+X <- model.matrix(~ cm10_dif + cm30_dif, data = rates); Y <- rates$aaa_dif
+beta <- solve(crossprod(X), crossprod(X, Y))
+s2 <- sum((Y - X %*% beta)^2)/(nrow(X) - ncol(X))
+cbind(estimate = beta[, 1], SE = sqrt(diag(s2*solve(crossprod(X)))))
+summary(lm(aaa_dif ~ cm10_dif + cm30_dif, data = rates))$coefficients[, 1:2]
+H <- X %*% solve(crossprod(X), t(X)); c(trace = sum(diag(H)), p_plus_1 = ncol(X))
+</textarea></div>
+
+<h3>3.1.1 Maximum likelihood</h3>
+<p>เมื่อ \(Y_i=x_i^T\beta+\sigma\epsilon_i\) และ \(\epsilon_i\) มีความหนาแน่น \(f\) ที่มีความแปรปรวน 1 log-likelihood คือ</p>
+<div class="formula">$$L(\beta,\sigma)=-n\log\sigma+\sum_{i=1}^n\log f\Big(\frac{Y_i-x_i^T\beta}{\sigma}\Big)$$</div>
+<p>กรณีปกติ MLE ของ \(\beta\) คือ least squares และ \(\hat\sigma^2_{MLE}=n^{-1}\sum(Y_i-x_i^T\hat\beta)^2\) ซึ่งเอนเอียง ความเอนเอียงหมดไปเมื่อแทน \(n^{-1}\) ด้วย \(\{n-(p+1)\}^{-1}\) หาก error มีเมทริกซ์ความแปรปรวนร่วม \(\Sigma\) ที่ทราบค่าและแจกแจงปกติ จะได้ generalized least squares</p>
+<div class="formula">$$\hat\beta_{GLS}=(\mathbf X^T\Sigma^{-1}\mathbf X)^{-1}\mathbf X^T\Sigma^{-1}\mathbf Y$$</div>
+<p>ถ้า \(\Sigma\) เป็นเมทริกซ์ทแยง GLS คือ weighted least squares ในทางปฏิบัติ \(\Sigma\) ไม่ทราบค่า ต้องประมาณ เช่น จากตัวแบบ ARMA ของ error</p>
+
+<h2>3.2 Nonlinear regression</h2>
+<div class="formula">$$Y_i=f(X_i;\beta)+\epsilon_i,\qquad \hat\beta=\arg\min_\beta\sum\{Y_i-f(X_i;\beta)\}^2$$</div>
+<p>ต้องใช้การหาค่าเหมาะที่สุดแบบไม่เชิงเส้นและกำหนดค่าเริ่มต้น “ไม่เชิงเส้น” หมายถึงไม่เชิงเส้นใน<b>พารามิเตอร์</b> ตัวแบบกำลังสอง \(\beta_0+\beta_1X+\beta_2X^2\) ยังเป็น linear regression แต่ \(\beta_0e^{\beta_1X}\) ไม่ใช่</p>
+
+<h3>ตัวอย่าง: ราคาพันธบัตร zero-coupon (ข้อมูลจำลอง)</h3>
+<p>พันธบัตรมูลค่าหน้าตั๋ว 1,000 อายุ \(T_i\) มีตัวแบบ \(P_i=1000\exp(-rT_i)+\epsilon_i\) noise มาจากราคาที่ซื้อขายไม่พร้อมกัน (stale price) แบบเรียนใช้ \(r=0.06\) และได้ \(\hat r=0.0585\) (SE 0.00149) ข้อมูลด้านล่างจำลองใหม่ ตัวเลขจึงต่างจากแบบเรียน</p>
+<div class="rcell" data-title="nls ประมาณอัตราผลตอบแทน r" data-h="380" data-params='[{"name":"r","label":"r จริง","min":0.02,"max":0.12,"step":0.005,"value":0.06},{"name":"s","label":"σ","min":1,"max":60,"step":1,"value":20}]'><textarea>
+set.seed(31)
+maturity <- c(1, 2, 3, 4, 5, 6, 8, 10, 12, 15)
+price <- 1000*exp(-{{r}}*maturity) + rnorm(10, 0, {{s}})
+fit <- nls(price ~ 1000*exp(-r*maturity), start = list(r = 0.04))
+summary(fit)
+plot(maturity, price, pch = 8)
+t <- seq(1, 15, length = 200); lines(t, predict(fit, data.frame(maturity = t)), lwd = 2)
+</textarea></div>
+
+<h3>ตัวอย่าง: การประมาณความน่าจะเป็นของการผิดนัดชำระหนี้</h3>
+<p>แบบเรียนใช้ความถี่การผิดนัดของอันดับเครดิต Moody’s 16 ระดับ (1 = Aaa, …, 16 = B3) กับตัวแบบ \(P(\text{default}\mid\text{rating})=\exp(\beta_0+\beta_1\,\text{rating})\) การถดถอยเชิงเส้นบน log ใช้กับความถี่ที่เป็นศูนย์ไม่ได้ (\(\log0=-\infty\)) การตัดค่าเหล่านั้นทิ้งทำให้ค่าประมาณสูงเกินจริง nonlinear regression ใช้ข้อมูลได้ครบ ในแบบเรียน ค่าประมาณของ Aaa คือ 0.005% (ตัดค่าศูนย์), 0.0020% (nonlinear) และ 0.0008% (TBS)</p>
+<p>ข้อมูลในเซลล์ต่อไปนี้เป็น<b>ข้อมูลจำลอง</b></p>
+<div class="rcell" data-title="สามวิธีประมาณ (ข้อมูลจำลอง)" data-h="720"><textarea>
+set.seed(32)
+rating <- 1:16; p_true <- exp(-11 + 0.55*rating)
+freq <- rbinom(16, 1500, p_true)/1500
+d <- data.frame(rating, freq)
+pos <- subset(d, freq > 0)
+bow <- coef(lm(log(freq) ~ rating, data = pos))
+nl  <- coef(nls(freq ~ exp(b1 + b2*rating), data = d, start = list(b1 = -8, b2 = 0.4)))
+tbs <- coef(nls(sqrt(freq) ~ exp(b1/2 + b2*rating/2), data = d, start = list(b1 = -8, b2 = 0.4)))
+est <- rbind(drop_zeros = bow, nonlinear = nl, TBS = tbs)
+cbind(est, Aaa_pct = 100*exp(est[, 1] + est[, 2]))
+cat("จำนวนความถี่ที่เป็นศูนย์:", sum(d$freq == 0), "\n")
+par(mfrow = c(2, 1))
+plot(rating, freq, pch = 8); curve(exp(nl[1] + nl[2]*x), add = TRUE, lwd = 2)
+plot(rating, log(freq + 1e-6), pch = 8, ylab = "log(frequency + 1e-6)")
+for (i in 1:3) abline(est[i, 1], est[i, 2], col = i, lty = i, lwd = 2)
+legend("topleft", rownames(est), col = 1:3, lty = 1:3)
+</textarea></div>
+<p>กราฟ |residual| เทียบ fitted ของ nonlinear regression แสดง heteroskedasticity ซึ่งไม่ทำให้เอนเอียงแต่ทำให้ไม่มีประสิทธิภาพ และ outlier ใน normal plot อาจเกิดจากความแปรปรวนไม่คงที่ จึงควรทำให้ความแปรปรวนคงที่ก่อนตรวจความเป็นปกติ</p>
+
+<h2>3.3 การประมาณ forward rate จากราคาพันธบัตร zero-coupon</h2>
+<p>Empirical forward rate คือ \(-\Delta\log P(T_i)/\Delta T_i\) ค่านี้มี noise สูงเมื่อวันครบกำหนดอยู่ใกล้กัน การประมาณแบบพารามิเตอร์กำหนด \(r(t;\theta)\) แล้วได้ราคาต่อมูลค่าหน้าตั๋ว 1 หน่วย</p>
+<div class="formula">$$P_i=\exp\Big\{-\int_0^{T_i}r(t;\theta)\,dt\Big\}+\epsilon_i,\qquad y_T=\frac1T\int_0^Tr(t;\theta)\,dt$$</div>
+<p>พหุนามดีกรี \(p\): \(r(t)=\theta_0+\theta_1t+\cdots+\theta_pt^p\) ให้ yield curve \(y_T=\theta_0+\theta_1\frac T2+\cdots+\theta_p\frac{T^p}{p+1}\) Quadratic spline ที่มี knot ที่ \(k\) คือ \(r(t)=\beta_0+\beta_1t+\beta_2t^2+\beta_3(t-k)_+^2\) โดย \(x_+=\max(x,0)\) เส้นต่อเนื่องและมีอนุพันธ์อันดับหนึ่งต่อเนื่อง</p>
+<p>ตระกูล Nelson–Siegel คือ \(r(t)=\theta_0+(\theta_1+\theta_2t)e^{-\theta_3t}\) ให้ yield curve</p>
+<div class="formula">$$y_T=\theta_0+\Big(\theta_1+\frac{\theta_2}{\theta_3}\Big)\frac{1-e^{-\theta_3T}}{\theta_3T}-\frac{\theta_2}{\theta_3}e^{-\theta_3T}$$</div>
+<p>Svensson เพิ่มพจน์ \(\theta_4te^{-\theta_5t}\) แบบเรียนใช้ราคา STRIPS 117 ค่า เซลล์ต่อไปนี้ใช้ <code>ZeroPrices</code> (40 ค่า หน่วยร้อยละของมูลค่าหน้าตั๋ว)</p>
+<div class="rcell" data-title="พหุนามกำลังสอง กำลังสาม และ quadratic spline" data-h="680" data-params='[{"name":"k","label":"knot","min":3,"max":17,"step":1,"value":10}]'><textarea>
+Tm <- ZeroPrices$maturity; price <- ZeroPrices$price; k <- {{k}}
+st <- list(b0 = 0.05, b1 = 0, b2 = 0)
+quad <- nls(price ~ 100*exp(-b0*Tm - b1*Tm^2/2 - b2*Tm^3/3), start = st)
+cub  <- nls(price ~ 100*exp(-b0*Tm - b1*Tm^2/2 - b2*Tm^3/3 - b3*Tm^4/4), start = c(st, b3 = 0))
+spl  <- nls(price ~ 100*exp(-b0*Tm - b1*Tm^2/2 - b2*Tm^3/3 - b3*pmax(Tm - k, 0)^3/3), start = c(st, b3 = 0))
+c(quadratic = deviance(quad), cubic = deviance(cub), spline = deviance(spl))
+summary(spl)
+par(mfrow = c(2, 1))
+plot(Tm, price, pch = 20, xlab = "maturity"); lines(Tm, fitted(spl), col = "red")
+t <- seq(0, max(Tm), length = 300)
+emp <- -diff(log(price))/diff(Tm)
+plot(Tm[-1], emp, pch = 8, xlab = "maturity", ylab = "forward rate")
+a <- coef(quad); lines(t, a[1] + a[2]*t + a[3]*t^2, lty = 3, lwd = 2)
+a <- coef(cub);  lines(t, a[1] + a[2]*t + a[3]*t^2 + a[4]*t^3, col = "blue", lty = 2, lwd = 2)
+a <- coef(spl);  lines(t, a[1] + a[2]*t + a[3]*t^2 + a[4]*pmax(t - k, 0)^2, col = "red", lwd = 2)
+legend("topright", c("quadratic", "cubic", "spline"), col = c("black", "blue", "red"), lty = 3:1)
+</textarea></div>
+<p>สำหรับ <code>ZeroPrices</code> ทั้งสามตัวแบบให้ผลใกล้เคียงกัน ต่างจากข้อมูล STRIPS ในแบบเรียน ซึ่งพหุนามกำลังสองด้อยกว่าอีกสองตัวแบบอย่างชัดเจน</p>
+<p>เมื่อ <code>nls()</code> หาคำตอบไม่ได้ ให้ใช้ <code>optim()</code> โดยกำหนดผลบวกกำลังสองเป็น objective function (ดูแบบฝึกหัด 3.F)</p>
+
+<h2>3.4 Transform-both-sides (TBS) regression</h2>
+<p>ถ้าทฤษฎีกำหนด \(Y_i=f(X_i;\beta)\) เมื่อไม่มี noise จะได้ \(h\{Y_i\}=h\{f(X_i;\beta)\}\) สำหรับฟังก์ชันหนึ่งต่อหนึ่ง \(h\) เมื่อมี noise การเลือก \(h\) มีผล ตัวแบบ TBS คือ</p>
+<div class="formula">$$h\{Y_i\}=h\{f(X_i;\beta)\}+\epsilon_i$$</div>
+<p>มักเลือก \(h\) จากตระกูล Box–Cox เพื่อให้ error ใกล้ปกติและความแปรปรวนคงที่</p>
+<h3>3.4.1 หลักการทำงานของ TBS</h3>
+<p>จาก Taylor series TBS ถ่วงน้ำหนักข้อมูลโดยปริยายด้วย \([h'\{f(X_i;\beta)\}]^2\) น้ำหนักที่ดีที่สุดคือส่วนกลับของความแปรปรวน จึงต้องการ \(\operatorname{Var}(Y_i\mid X_i)\propto[h'\{f(X_i;\beta)\}]^{-2}\)</p>
+<ul>
+<li>ถ้าส่วนเบี่ยงเบนมาตรฐานแปรตามค่าเฉลี่ย (coefficient of variation คงที่ เช่น exponential หรือ lognormal) ใช้ \(h=\log\)</li>
+<li>ถ้าความแปรปรวนเท่ากับค่าเฉลี่ย (Poisson) ใช้ \(h=\sqrt{\cdot}\)</li>
+</ul>
+<div class="rcell" data-title="การแปลงที่ทำให้ความแปรปรวนคงที่ (Poisson)" data-h="360" data-params='[{"name":"a","label":"α","min":0,"max":1,"step":0.1,"value":0.5}]'><textarea>
+set.seed(33)
+mu <- rep(c(2, 5, 10, 20, 40, 80), each = 400); y <- rpois(length(mu), mu); a <- {{a}}
+h <- if (a == 0) log(y + 0.5) else y^a
+boxplot(h ~ mu, xlab = "mean", ylab = "h(y)")
+round(tapply(h, mu, sd), 3)
+</textarea></div>
+
+<h2>3.5 การแปลงเฉพาะตัวแปรตาม (Box–Cox)</h2>
+<div class="formula">$$Y_i^{(\alpha)}=\beta_0+X_{i,1}\beta_1+\cdots+X_{i,p}\beta_p+\epsilon_i,\qquad \epsilon_i\sim N(0,\sigma^2)$$</div>
+<p>เป้าหมายคือ (1) ตัวแบบเชิงเส้นอย่างง่าย (2) ความแปรปรวนคงที่ (3) noise ปกติ (TBS มีเป้าหมายเฉพาะข้อ 2 และ 3) <code>boxcox()</code> ให้ profile log-likelihood ของ \(\alpha\) นิยมเลือกค่าที่ตีความง่ายในช่วงความเชื่อมั่น เช่น −1, −½, 0, ½, 1</p>
+<div class="rcell" data-title="profile log-likelihood (ข้อมูลจำลอง)" data-h="640"><textarea>
+set.seed(34)
+n <- 200; x1 <- runif(n); x2 <- runif(n, 0.65, 0.98)
+y <- -1/(-0.16 + 0.03*x1 + 0.04*x1^2 + 0.02*x2 + rnorm(n, 0, 0.006))
+par(mfrow = c(3, 2))
+boxcox(lm(y ~ poly(x1, 2) + x2))
+f <- lm(I(-1/y) ~ poly(x1, 2) + x2)
+plot(fitted(f), rstudent(f)); plot(x1, rstudent(f)); plot(x2, rstudent(f))
+qqnorm(rstudent(f)); qqline(rstudent(f))
+</textarea></div>
+
+<h2>3.6 Binary regression</h2>
+<p>เมื่อ \(Y\in\{0,1\}\) ความน่าจะเป็นต้องอยู่ใน [0,1] ตัวแบบเชิงเส้นจึงไม่เหมาะ generalized linear model กำหนด</p>
+<div class="formula">$$P(Y_i=1\mid X_i)=H(x_i^T\beta),\qquad H_{logit}(x)=\frac{1}{1+e^{-x}},\quad H_{probit}=\Phi$$</div>
+<p>ประมาณด้วย maximum likelihood โดย likelihood คือ \(\prod H(x_i^T\beta)^{Y_i}\{1-H(x_i^T\beta)\}^{1-Y_i}\) ใน R ใช้ <code>glm(..., family = "binomial")</code></p>
+<div class="rcell" data-title="รูปร่างของ logistic และ probit" data-h="360" data-params='[{"name":"b0","label":"β0","min":-5,"max":5,"step":0.5,"value":0},{"name":"b1","label":"β1","min":-4,"max":4,"step":0.25,"value":1}]'><textarea>
+curve(plogis({{b0}} + {{b1}}*x), -6, 6, ylim = c(0, 1), lwd = 2, ylab = "P(Y = 1)")
+curve(pnorm({{b0}} + {{b1}}*x), add = TRUE, col = "red", lty = 2, lwd = 2)
+legend("left", c("logistic", "probit"), col = 1:2, lty = 1:2)
+</textarea></div>
+<h3>ตัวอย่าง: ใครได้รับอนุมัติบัตรเครดิต</h3>
+<p>ตัวแปรตาม <code>card</code> (อนุมัติหรือไม่) ตัวแปรทำนาย ได้แก่ reports, income (หมื่นดอลลาร์ต่อปี), share (สัดส่วนรายจ่ายบัตรต่อรายได้), age, owner, dependents, months ตัดค่าอายุที่ผิดพลาด และใช้ <code>log(share)</code>, <code>log(reports + 1)</code> ลดความเบ้ เพราะตัวแปรที่เบ้มากมักสร้าง high leverage</p>
+<div class="rcell" data-title="Example 3.7 logistic regression และ stepAIC" data-h="720"><textarea>
+cc <- CreditCard[CreditCard$age > 18, ]
+fit1 <- glm(card ~ log(reports + 1) + income + log(share) + age + owner + dependents + months,
+            family = "binomial", data = cc)
+summary(fit1)
+fit2 <- stepAIC(fit1, trace = 0)
+summary(fit2)
+</textarea></div>
+<p>(คำเตือน “fitted probabilities numerically 0 or 1” แสดงว่าบางรายแยกกลุ่มได้เกือบสมบูรณ์) ตัวแบบที่เลือกมี log(reports+1), income, log(share) และ dependents (AIC 154.22) โอกาสอนุมัติเพิ่มตาม income และ share และลดตาม reports และ dependents</p>
+<div class="rcell" data-title="ความน่าจะเป็นตามตัวแปรเดียว (ตัวแปรอื่นคงที่)" data-h="560" data-params='[{"name":"ls","label":"ค่าคงที่ของ log(share)","min":-9,"max":-3,"step":0.2,"value":-7}]'><textarea>
+cc <- CreditCard[CreditCard$age > 18, ]
+d <- data.frame(card = cc$card, lr = log(cc$reports + 1), income = cc$income, ls = log(cc$share), dep = cc$dependents)
+f <- glm(card ~ ., family = "binomial", data = d)
+mid <- as.data.frame(t(colMeans(d[, -1])))
+c(P_at_means = unname(predict(f, mid, type = "response")))
+mid$ls <- {{ls}}
+par(mfrow = c(2, 2))
+for (v in names(mid)) {
+  nd <- mid[rep(1, 100), ]; nd[[v]] <- seq(min(d[[v]]), max(d[[v]]), length = 100)
+  plot(nd[[v]], predict(f, nd, type = "response"), type = "l", lwd = 2, ylim = c(0, 1), xlab = v, ylab = "P(accept)")
+}
+</textarea></div>
+<p>เมื่อตัวแปรทุกตัวอยู่ที่ค่าเฉลี่ย ความน่าจะเป็นใกล้ 1 มาก เส้นของตัวแปรอื่นจึงแบนราบ แถบเลื่อนกำหนดค่า <code>log(share)</code> ที่ใช้ตรึงไว้ เมื่อตรึงใกล้ −7 จะเห็นผลของ reports, income และ dependents ชัดขึ้น</p>
+<div class="rcell" data-title="สำรวจความผิดปกติของข้อมูล" data-h="640"><textarea>
+cc <- CreditCard[CreditCard$age > 18, ]; ls <- log(cc$share)
+par(mfrow = c(2, 2))
+plot(ls, as.numeric(cc$card == "yes"), ylab = "card"); plot(ls, cc$reports)
+plot(ls, cc$income); plot(ls, cc$majorcards)
+k <- abs(cc$share*cc$income - 0.0012) < 1e-6
+c(n_min_product = sum(k), accepted_among_them = sum(cc$card[k] == "yes"), rejected_others = sum(cc$card[!k] == "no"))
+</textarea></div>
+<p>มีผู้สมัคร 316 รายที่ share × income เท่ากับ 0.0012 พอดี อาจเป็นผลจากการลงรหัสรายจ่ายศูนย์ ในกลุ่มนี้ได้รับอนุมัติ 21 ราย ส่วนอีก 996 รายได้รับอนุมัติทั้งหมด ข้อมูลจริงมักมีข้อผิดพลาด จึงต้องสำรวจด้วยกราฟ</p>
+
+<h2>3.7 การแปลงตัวแบบไม่เชิงเส้นให้เป็นเชิงเส้น</h2>
+<p>\(Y=\beta_1e^{\beta_2X}\) แปลงเป็น \(\log Y=\alpha+\beta_2X\) เมื่อ \(\alpha=\log\beta_1\) สองตัวแบบเทียบเท่ากันเฉพาะเมื่อไม่มี noise</p>
+<ul>
+<li>noise แบบบวก \(Y=\beta_1e^{\beta_2X}+\epsilon\): การใส่ log ทำให้เกิด heteroskedasticity และความเบ้</li>
+<li>noise แบบคูณ lognormal \(Y=\beta_1e^{\beta_2X+\epsilon}\): การใส่ log ให้ตัวแบบเชิงเส้นที่ตรงตามข้อสมมติ</li>
+</ul>
+<div class="rcell" data-title="noise แบบบวกเทียบกับแบบคูณ" data-h="640" data-params='[{"name":"mult","label":"ชนิด noise (0 = บวก, 1 = คูณ)","min":0,"max":1,"step":1,"value":0}]'><textarea>
+set.seed(35)
+x <- seq(-1, 2.5, by = 0.025); e <- rnorm(length(x), 0, 0.02)
+y <- if ({{mult}} == 0) exp(-x) + e else exp(-x + 5*e)
+f <- lm(log(y) ~ x)
+par(mfrow = c(2, 2))
+plot(x, y); plot(x, log(y)); abline(f, col = "red")
+qqnorm(residuals(f)); qqline(residuals(f))
+plot(fitted(f), abs(residuals(f)), xlab = "fitted", ylab = "|residual|")
+</textarea></div>
+
+<h2>3.8 Robust regression</h2>
+<p>ตัวประมาณแบบ robust ต้องทนต่อ outlier สองแบบ คือ ข้อมูลปนเปื้อน และค่าจากการแจกแจง noise หางหนัก <b>Least trimmed squares (LTS)</b> ตัดกำลังสองของ residual ที่ใหญ่ที่สุด \(k\approx n\alpha\) ค่าออก แล้วทำให้ผลบวกที่เหลือต่ำสุด (\(0&lt;\alpha\le\frac12\)) จึงระบุ outlier และประมาณพารามิเตอร์ไปพร้อมกัน</p>
+<div class="rcell" data-title="LS, LTS และ MLE แบบ t" data-h="400" data-params='[{"name":"alpha","label":"สัดส่วนตัดทิ้ง α","min":0,"max":0.4,"step":0.05,"value":0.1},{"name":"out","label":"จำนวน outlier","min":0,"max":8,"step":1,"value":2}]'><textarea>
+set.seed(36)
+n <- 28; k <- {{out}}
+d <- data.frame(x = runif(n, 0, 10)); d$y <- 5 + 4*d$x + rnorm(n, 0, 2)
+if (k > 0) { d$x[1:k] <- runif(k, 6, 9); d$y[1:k] <- 8 + rnorm(k) }
+ls <- coef(lm(y ~ x, d))
+lts <- lts_fit(y ~ x, d, alpha = {{alpha}})
+tll <- function(p) -sum(dt((d$y - p[1] - p[2]*d$x)/exp(p[3]), 4, log = TRUE) - p[3])
+mle <- optim(c(ls, 1), tll, method = "BFGS")$par
+plot(y ~ x, d, pch = 20)
+abline(ls, col = "red", lty = 2, lwd = 2); abline(lts[1], lts[2], lwd = 2); abline(mle[1], mle[2], col = "blue", lty = 3, lwd = 2)
+legend("topleft", c("LS", "LTS", "t MLE"), col = c("red", "black", "blue"), lty = c(2, 1, 3))
+rbind(LS = ls, LTS = lts, tMLE = mle[1:2])
+</textarea></div>
+<p>อีกทางหนึ่งคือ <b>robust modeling</b> ใช้การแจกแจงหางหนัก (double-exponential หรือ t ที่ df ต่ำ) แล้วใช้ maximum likelihood ต่างจาก robust estimation ซึ่งคงตัวแบบปกติแต่เปลี่ยนตัวประมาณ หาก outlier เกิดจากความแปรปรวนไม่คงที่ ควรแปลงข้อมูลหรือสร้างตัวแบบของความแปรปรวน เช่น GARCH</p>
+
+<p>เมื่อมี outlier รุนแรงเพียงจุดเดียวที่ high leverage robust regression ดีกว่า t MLE เซลล์ต่อไปนี้ใช้ข้อมูล 11 จุดแบบเดียวกับ Regression 2</p>
+<div class="rcell" data-title="Example 3.9 ข้อมูล 11 จุด สามกรณี" data-h="340"><textarea>
+set.seed(10)
+x <- c(1:10, 50); y <- 1 + x + rnorm(11); y[11] <- 50.254
+cases <- list(a = data.frame(x, y), b = data.frame(x, y = replace(y, 11, 5.254)),
+              c = data.frame(x = replace(x, 11, 5.5), y))
+par(mfrow = c(1, 3))
+for (nm in names(cases)) {
+  d <- cases[[nm]]; ls <- coef(lm(y ~ x, d)); lts <- lts_fit(y ~ x, d, alpha = 0.1)
+  nll <- function(p) -sum(dt((d$y - p[1] - p[2]*d$x)/exp(p[3]), 4, log = TRUE) - p[3])
+  mle <- optim(c(ls, 1), nll, method = "BFGS")$par
+  plot(y ~ x, d, pch = 20, main = paste("case", nm))
+  abline(ls, col = "red", lty = 2, lwd = 2); abline(lts[1], lts[2]); abline(mle[1], mle[2], col = "blue", lty = 3, lwd = 2)
+  cat(nm, " slope: LS", round(ls[2], 3), " LTS", round(lts[2], 3), " tMLE", round(mle[2], 3), "\n")
+}
+</textarea></div>
+
+<h2>3.9 การถดถอยกับ best linear prediction</h2>
+<h3>3.9.1 Best linear prediction</h3>
+<p>ตัวพยากรณ์ที่ทำให้ expected squared error ต่ำสุดคือ \(E(Y\mid X)\) ซึ่งมักคำนวณยาก จึงจำกัดเป็นฟังก์ชันเชิงเส้น \(\beta_0+\beta_1X\) การทำให้ \(E\{Y-(\beta_0+\beta_1X)\}^2\) ต่ำสุดให้</p>
+<div class="formula">$$\beta_1=\frac{\sigma_{XY}}{\sigma_X^2},\quad \beta_0=E(Y)-\beta_1E(X),\quad \hat Y^{Lin}(X)=E(Y)+\frac{\sigma_{XY}}{\sigma_X^2}\{X-E(X)\}$$</div>
+<h3>3.9.2 ความคลาดเคลื่อนของการพยากรณ์</h3>
+<div class="formula">$$E(Y-\hat Y)=0,\qquad E(Y-\hat Y)^2=\sigma_Y^2(1-\rho_{XY}^2)$$</div>
+<p>เมื่อไม่สังเกต \(X\) ตัวพยากรณ์ที่ดีที่สุดคือ \(E(Y)\) มี expected squared error \(\sigma_Y^2\) ดังนั้น \(\rho_{XY}^2\) คือสัดส่วนที่ลดได้เมื่อทราบ \(X\) ถ้า \(Y\) เป็นอิสระจากข้อมูลที่มีทั้งหมด จะกล่าวว่า \(Y\) พยากรณ์ไม่ได้</p>
+<h3>3.9.3–3.9.4 การถดถอยคือ empirical best linear prediction</h3>
+<p>เส้น least squares \(\hat Y=\bar Y+(s_{XY}/s_X^2)(X-\bar X)\) คือค่าประมาณจากตัวอย่างของ best linear predictor และ \(R^2\) ประมาณ \(\rho_{XY}^2\) กรณีหลายตัวแปร \(\hat Y=E(Y)+\Sigma_{Y,X}\Sigma_X^{-1}\{X-E(X)\}\) ซึ่งคู่กับ multiple regression</p>
+<div class="rcell" data-title="ρ กับความคลาดเคลื่อนของการพยากรณ์" data-h="360" data-params='[{"name":"rho","label":"ρ","min":-0.95,"max":0.95,"step":0.05,"value":0.7}]'><textarea>
+set.seed(37)
+rho <- {{rho}}; n <- 5000; x <- rnorm(n); y <- rho*x + sqrt(1 - rho^2)*rnorm(n)
+plot(x, y, pch = "."); abline(0, rho, col = "red", lwd = 2); abline(h = 0, lty = 2)
+c(MSE_without_X = mean(y^2), MSE_with_X = mean((y - rho*x)^2), theory = 1 - rho^2)
+</textarea></div>
+
+<h2>3.10 Regression hedging</h2>
+<p>ผู้ค้าหลักทรัพย์ที่ถือพันธบัตรสภาพคล่องต่ำมีความเสี่ยงจากอัตราดอกเบี้ย และป้องกันได้ด้วยการขายชอร์ตพันธบัตรสภาพคล่องสูง สมมติถือพันธบัตร 25 ปีมูลค่าหน้าตั๋ว \(F_{25}\) และขายชอร์ตพันธบัตร 30 ปี \(F_{30}\) ใช้ \(\Delta P\approx -P\cdot DUR\cdot\Delta y\) และการถดถอย \(\Delta y_{30}=\hat\beta_0+\hat\beta_1\Delta y_{25}\) โดย \(\hat\beta_0\approx0\) การเปลี่ยนแปลงมูลค่าพอร์ตคือ</p>
+<div class="formula">$$\{F_{30}P_{30}DUR_{30}\hat\beta_1-F_{25}P_{25}DUR_{25}\}\Delta y_{25}$$</div>
+<div class="formula">$$F_{30}=F_{25}\frac{P_{25}\,DUR_{25}}{P_{30}\,DUR_{30}\,\hat\beta_1}$$</div>
+<p>\(R^2\) ของการถดถอยยิ่งสูง การป้องกันความเสี่ยงยิ่งดี การใช้พันธบัตรสองรุ่นด้วย multiple regression อาจดีกว่า ค่าในเซลล์เป็นค่าสมมติ</p>
+<div class="rcell" data-title="คำนวณ F30 และความเสี่ยงคงเหลือ" data-h="360" data-params='[{"name":"b1","label":"β̂1","min":0.5,"max":1.2,"step":0.05,"value":0.9},{"name":"rho","label":"สหสัมพันธ์ของ Δy","min":0.5,"max":0.999,"step":0.001,"value":0.95}]'><textarea>
+set.seed(38)
+F25 <- 1e6; P25 <- 0.30; P30 <- 0.23; D25 <- 25; D30 <- 30
+b1 <- {{b1}}; rho <- {{rho}}
+F30 <- F25*P25*D25/(P30*D30*b1)
+s25 <- 0.0005; s30 <- b1*s25/rho
+dy25 <- rnorm(1000, 0, s25); dy30 <- b1*dy25 + rnorm(1000, 0, s30*sqrt(1 - rho^2))
+unhedged <- -F25*P25*D25*dy25; hedged <- unhedged + F30*P30*D30*dy30
+cat("F30 =", format(round(F30), big.mark = ","), "\n")
+c(sd_unhedged = sd(unhedged), sd_hedged = sd(hedged), ratio = sd(hedged)/sd(unhedged))
+plot(unhedged, hedged, pch = 20, ylim = range(unhedged))
+</textarea></div>
+
+<h2>3.11 สรุป</h2>
+<p>เมื่อข้อสมมติของ linear regression ไม่เป็นจริง มีทางเลือกคือ GLS, nonlinear regression, TBS, Box–Cox, generalized linear model และ robust method การเลือกต้องตรวจ residual ทุกครั้ง</p>
+
+<h2>แบบฝึกหัด R Lab</h2>
+<div class="ex"><b>แบบฝึกหัด 3.A</b> ตัวแบบ CKLS ของอัตราดอกเบี้ยระยะสั้น ใช้การประมาณแบบไม่ต่อเนื่อง \(r_t-r_{t-1}=\mu(r_{t-1})+\sigma(r_{t-1})\epsilon_{t-1}\) โดย \(\mu(r)=a(\theta-r)\) และ \(\sigma(r)=\sigma r^\gamma\) (ข้อ 1) ข้อมูลเป็นอัตราอายุเท่าใด ความถี่ใด ประเทศใด หน่วยใด (ข้อ 2) drift คงที่ตามเวลาหรือไม่ (ข้อ 3–4) ประมาณ \(a,\theta,\sigma,\gamma\) พร้อมช่วงความเชื่อมั่น 95% (ข้อ 5) เปรียบเทียบ \(\hat\theta\) แบบไม่ถ่วงและถ่วงน้ำหนัก
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.A" data-save="3.A" data-h="640"><textarea>
+# ข้อมูล: r1
+# ข้อ 1: ค้นจากเอกสารประกอบชุดข้อมูล Irates ของแพ็กเกจ Ecdat
+# ฟังก์ชันที่ใช้ได้: diff(), plot(), nls(), confint.default(), residuals()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 3.B</b> (ข้อ 6–8) ถดถอย price บนตัวแปรทั้งหมดใน <code>HousePrices</code> หา MLE ของ \(\alpha\) ปรับตัวแบบที่แปลงแล้ว และประเมินว่าดีขึ้นหรือไม่ ควรตรวจ correlation ของ residual หรือไม่
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.B" data-save="3.B" data-h="640"><textarea>
+# ข้อมูล: HousePrices
+# ฟังก์ชันที่ใช้ได้: lm(), boxcox(), bcPower(), AIC(), rstudent()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 3.C</b> (ข้อ 9–10) ใช้ logistic regression อธิบายการมีเครื่องปรับอากาศ (<code>aircon</code>) เลือกตัวแปรด้วย <code>stepAIC()</code> และประมาณความน่าจะเป็นของบ้านที่กำหนด: price 42000, lotsize 5850, bedrooms 3, bathrooms 1, stories 2, driveway yes, recreation no, fullbase yes, gasheat no, garage 1, prefer no
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.C" data-save="3.C" data-h="420"><textarea>
+# ข้อมูล: HousePrices
+# ฟังก์ชันที่ใช้ได้: glm(), stepAIC(), predict()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<h2>แบบฝึกหัด</h2>
+<div class="ex"><b>แบบฝึกหัด 3.D</b> (ข้อ 1) แสดงว่าคำตอบของสมการ \(0=-E(Y)+\beta_0+\beta_1E(X)\) และ \(0=-E(XY)+\beta_0E(X)+\beta_1E(X^2)\) คือ \(\beta_1=\sigma_{XY}/\sigma_X^2\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.D" data-save="3.D" data-h="420"><textarea>
+# ข้อพิสูจน์: เขียนเป็น comment ในเซลล์นี้ หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 3.E</b> (ข้อ 2) ถือพันธบัตร 20 ปีมูลค่าหน้าตั๋ว \(F_{20}\) ต้องการป้องกันความเสี่ยงด้วยพันธบัตร 10 และ 30 ปี โดย \(\Delta y_{20}=\hat\beta_0+\hat\beta_1\Delta y_{10}+\hat\beta_2\Delta y_{30}\) และ \(\beta_0\approx0\) หา \(F_{10}, F_{30}\)
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.E" data-save="3.E" data-h="420"><textarea>
+# เขียนที่มาของ F10 และ F30 เป็น comment หรือเขียนบนกระดาษ
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 3.F</b> (ข้อ 3) ปรับ forward rate \(r(T)=\theta_1+(\theta_2+\theta_3T)e^{-\theta_4T}\) กับ <code>ZeroPrices</code> ด้วย <code>optim()</code> รายงานค่าประมาณและวาด forward rate กับ yield curve
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.F" data-save="3.F" data-h="420"><textarea>
+# ข้อมูล: ZeroPrices$maturity และ ZeroPrices$price
+# ฟังก์ชันที่ใช้ได้: optim(), curve(), lines()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
+
+<div class="ex"><b>แบบฝึกหัด 3.G</b> (ข้อ 4) ข้อมูลจำลองด้วย \(r=0.06\) ได้ \(\hat r=0.0585\) (SE 0.00149) เป็นความเอนเอียงหรือความแปรปรวนสุ่ม
+<div class="rcell" data-title="พื้นที่ทำแบบฝึกหัด 3.G" data-save="3.G" data-h="420"><textarea>
+# หากต้องการทดลอง ฟังก์ชันที่ใช้ได้: nls(), rnorm()
+# เขียนคำตอบและเหตุผลเป็น comment (ขึ้นต้นบรรทัดด้วย #)
+</textarea></div></div>
